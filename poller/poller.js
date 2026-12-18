@@ -1,1 +1,121 @@
-// Poller worker (implemented in T1.1)
+import pg from 'pg';
+
+const { Pool } = pg;
+
+const DEFAULT_INTERVAL_SECONDS = 60;
+const DEFAULT_TIMEOUT_MS = 5000;
+
+if (!process.env.DATABASE_URL) {
+  throw new Error('DATABASE_URL environment variable is required');
+}
+
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  max: 5,
+});
+
+function extractErrorName(err) {
+  if (!err) return 'Error';
+  if (err.cause && typeof err.cause === 'object' && err.cause.code) {
+    return String(err.cause.code);
+  }
+  return err.name || 'Error';
+}
+
+export async function checkOne(target, timeoutMs) {
+  const start = performance.now();
+  try {
+    const res = await fetch(target.health_url, {
+      method: 'GET',
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    await res.body?.cancel();
+    const latencyMs = Math.round(performance.now() - start);
+    const ok = res.status === 200;
+    return {
+      targetId: target.id,
+      ok,
+      httpStatus: res.status,
+      latencyMs,
+      error: ok ? null : `HTTP ${res.status}`,
+    };
+  } catch (err) {
+    const latencyMs = Math.round(performance.now() - start);
+    return {
+      targetId: target.id,
+      ok: false,
+      httpStatus: null,
+      latencyMs,
+      error: extractErrorName(err),
+    };
+  }
+}
+
+async function insertCheckResults(checkedAt, results) {
+  if (results.length === 0) return;
+
+  const values = [];
+  const placeholders = results.map((r, idx) => {
+    const base = idx * 6;
+    values.push(r.targetId, checkedAt, r.ok, r.httpStatus, r.latencyMs, r.error);
+    return `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6})`;
+  });
+
+  await pool.query(
+    `INSERT INTO checks (target_id, checked_at, ok, http_status, latency_ms, error)
+     VALUES ${placeholders.join(', ')}`,
+    values,
+  );
+}
+
+export async function cycle() {
+  const checkedAt = new Date();
+  const { rows: targets } = await pool.query(
+    'SELECT id, name, health_url FROM targets WHERE enabled = true ORDER BY id',
+  );
+
+  const results = await Promise.all(
+    targets.map((target) => checkOne(target, DEFAULT_TIMEOUT_MS)),
+  );
+
+  await insertCheckResults(checkedAt, results);
+  return { intervalSeconds: DEFAULT_INTERVAL_SECONDS, count: results.length };
+}
+
+let timer = null;
+let stopping = false;
+
+async function runLoop() {
+  if (stopping) return;
+
+  const startedAt = Date.now();
+  let intervalSeconds = DEFAULT_INTERVAL_SECONDS;
+
+  try {
+    const result = await cycle();
+    intervalSeconds = result.intervalSeconds;
+    console.log(`[poller] cycle completed: targets=${result.count}`);
+  } catch (err) {
+    console.error('[poller] cycle error:', err);
+  }
+
+  if (stopping) return;
+
+  const elapsedMs = Date.now() - startedAt;
+  const delayMs = Math.max(1000, intervalSeconds * 1000 - elapsedMs);
+  timer = setTimeout(runLoop, delayMs);
+}
+
+async function shutdown(signal) {
+  if (stopping) return;
+  stopping = true;
+  console.log(`[poller] received ${signal}, shutting down`);
+  if (timer) clearTimeout(timer);
+  await pool.end();
+  process.exit(0);
+}
+
+process.on('SIGINT', () => void shutdown('SIGINT'));
+process.on('SIGTERM', () => void shutdown('SIGTERM'));
+
+void runLoop();

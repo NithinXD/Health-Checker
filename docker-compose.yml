@@ -38,5 +38,15 @@ services:
     <<: *dummy-server
     container_name: server3
 
+  poller:
+    build: ./poller
+    container_name: poller
+    restart: always
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://uptime:uptime@db:5432/uptime
+
 volumes:
   pgdata:
