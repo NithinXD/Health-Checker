@@ -1,3 +1,14 @@
+x-dummy-server: &dummy-server
+  image: node:20-alpine
+  restart: "no"
+  init: true
+  command:
+    [
+      "node",
+      "-e",
+      "require('http').createServer((req,res)=>{if(req.url==='/health'){res.writeHead(200);res.end('ok')}else{res.writeHead(404);res.end('not found')}}).listen(3000)"
+    ]
+
 services:
   db:
     image: postgres:16-alpine
@@ -14,6 +25,18 @@ services:
       timeout: 5s
       retries: 10
       start_period: 5s
+
+  server1:
+    <<: *dummy-server
+    container_name: server1
+
+  server2:
+    <<: *dummy-server
+    container_name: server2
+
+  server3:
+    <<: *dummy-server
+    container_name: server3
 
 volumes:
   pgdata:
