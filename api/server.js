@@ -208,6 +208,143 @@ app.put('/api/admin/settings', { preHandler: [adminOnly] }, async (req, reply) =
   return { ok: true, ...settings };
 });
 
+function isValidHttpUrl(raw) {
+  if (typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function parsePositiveId(raw) {
+  const str = String(raw ?? '');
+  if (!/^\d+$/.test(str)) return null;
+  const id = Number.parseInt(str, 10);
+  return Number.isSafeInteger(id) && id >= 1 ? id : null;
+}
+
+app.get('/api/admin/targets', { preHandler: [adminOnly] }, async () => {
+  const { rows } = await pool.query(
+    'SELECT id, name, health_url, enabled FROM targets ORDER BY id ASC',
+  );
+  return { targets: rows };
+});
+
+app.post('/api/admin/targets', { preHandler: [adminOnly] }, async (req, reply) => {
+  const body = req.body;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return reply.code(400).send({ error: 'Request body must be an object' });
+  }
+
+  const name = typeof body.name === 'string' ? body.name.trim() : '';
+  const healthUrl =
+    typeof body.health_url === 'string' ? body.health_url.trim() : '';
+  const enabled = body.enabled === undefined ? true : body.enabled;
+
+  if (!name) {
+    return reply.code(400).send({ error: 'name is required' });
+  }
+  if (!isValidHttpUrl(healthUrl)) {
+    return reply
+      .code(400)
+      .send({ error: 'health_url must be a valid http(s) URL' });
+  }
+  if (typeof enabled !== 'boolean') {
+    return reply.code(400).send({ error: 'enabled must be a boolean' });
+  }
+
+  const { rows } = await pool.query(
+    'INSERT INTO targets (name, health_url, enabled) VALUES ($1, $2, $3) RETURNING id, name, health_url, enabled',
+    [name, healthUrl, enabled],
+  );
+  return reply.code(201).send(rows[0]);
+});
+
+app.put('/api/admin/targets/:id', { preHandler: [adminOnly] }, async (req, reply) => {
+  const id = parsePositiveId(req.params.id);
+  if (id === null) {
+    return reply.code(400).send({ error: 'Invalid target id' });
+  }
+
+  const body = req.body;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return reply.code(400).send({ error: 'Request body must be an object' });
+  }
+
+  let name = null;
+  let healthUrl = null;
+  let enabled = null;
+  let hasField = false;
+
+  if ('name' in body) {
+    if (typeof body.name !== 'string' || !body.name.trim()) {
+      return reply.code(400).send({ error: 'name must be a non-empty string' });
+    }
+    name = body.name.trim();
+    hasField = true;
+  }
+
+  if ('health_url' in body) {
+    if (!isValidHttpUrl(body.health_url)) {
+      return reply
+        .code(400)
+        .send({ error: 'health_url must be a valid http(s) URL' });
+    }
+    healthUrl = body.health_url.trim();
+    hasField = true;
+  }
+
+  if ('enabled' in body) {
+    if (typeof body.enabled !== 'boolean') {
+      return reply.code(400).send({ error: 'enabled must be a boolean' });
+    }
+    enabled = body.enabled;
+    hasField = true;
+  }
+
+  if (!hasField) {
+    return reply
+      .code(400)
+      .send({ error: 'At least one of name, health_url, or enabled is required' });
+  }
+
+  const { rows, rowCount } = await pool.query(
+    `UPDATE targets
+     SET name = COALESCE($1, name),
+         health_url = COALESCE($2, health_url),
+         enabled = COALESCE($3, enabled)
+     WHERE id = $4
+     RETURNING id, name, health_url, enabled`,
+    [name, healthUrl, enabled, id],
+  );
+
+  if (rowCount === 0) {
+    return reply.code(404).send({ error: 'Target not found' });
+  }
+  return rows[0];
+});
+
+app.delete('/api/admin/targets/:id', { preHandler: [adminOnly] }, async (req, reply) => {
+  const id = parsePositiveId(req.params.id);
+  if (id === null) {
+    return reply.code(400).send({ error: 'Invalid target id' });
+  }
+
+  const { rowCount } = await pool.query(
+    'DELETE FROM targets WHERE id = $1 RETURNING id',
+    [id],
+  );
+
+  if (rowCount === 0) {
+    return reply.code(404).send({ error: 'Target not found' });
+  }
+  return { ok: true, id };
+});
+
 async function shutdown(signal) {
   app.log.info({ signal }, 'shutting down');
   await app.close();
