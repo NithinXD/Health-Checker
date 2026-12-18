@@ -12,8 +12,10 @@
       --text: #0f172a;
       --muted: #64748b;
       --green: #16a34a;
+      --yellow: #eab308;
       --red: #dc2626;
-      --grey: #94a3b8;
+      --grey: #cbd5e1;
+      --dot-grey: #94a3b8;
     }
     * { box-sizing: border-box; }
     body {
@@ -32,7 +34,7 @@
       display: flex;
       justify-content: space-between;
       align-items: baseline;
-      margin-bottom: 20px;
+      margin-bottom: 12px;
       gap: 12px;
       flex-wrap: wrap;
     }
@@ -43,6 +45,27 @@
     .meta {
       color: var(--muted);
       font-size: 0.875rem;
+    }
+    .subbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 18px;
+      font-size: 0.825rem;
+      color: var(--muted);
+    }
+    .legend {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
     }
     .targets {
       display: flex;
@@ -60,6 +83,7 @@
       align-items: center;
       justify-content: space-between;
       gap: 12px;
+      margin-bottom: 12px;
     }
     .target-title {
       display: flex;
@@ -77,10 +101,38 @@
     }
     .dot-green { background: var(--green); }
     .dot-red { background: var(--red); }
-    .dot-grey { background: var(--grey); }
+    .dot-grey { background: var(--dot-grey); }
     .target-stats {
       color: var(--muted);
       font-size: 0.875rem;
+    }
+    .daily-grid {
+      display: grid;
+      grid-template-columns: repeat(30, minmax(0, 1fr));
+      gap: 4px;
+    }
+    .day-square {
+      height: 24px;
+      border-radius: 4px;
+      display: block;
+      cursor: default;
+    }
+    .legend-swatch {
+      width: 12px;
+      height: 12px;
+      border-radius: 3px;
+      display: inline-block;
+    }
+    .sq-grey { background: var(--grey); }
+    .sq-green { background: var(--green); }
+    .sq-yellow { background: var(--yellow); }
+    .sq-red { background: var(--red); }
+    .axis-labels {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.75rem;
+      color: var(--muted);
+      margin-top: 6px;
     }
     .error-msg {
       color: var(--red);
@@ -98,6 +150,16 @@
       <h1>Uptime Monitor</h1>
       <div class="meta" id="last-refresh">Loading...</div>
     </header>
+
+    <div class="subbar">
+      <span>Daily buckets are UTC (30-day history, auto-refreshes every 60s).</span>
+      <div class="legend">
+        <span class="legend-item"><span class="legend-swatch sq-grey"></span> No data</span>
+        <span class="legend-item"><span class="legend-swatch sq-green"></span> 0 failed</span>
+        <span class="legend-item"><span class="legend-swatch sq-yellow"></span> 1–9 failed</span>
+        <span class="legend-item"><span class="legend-swatch sq-red"></span> 10+ failed</span>
+      </div>
+    </div>
 
     <div id="error-box" class="error-msg" hidden></div>
     <section id="targets" class="targets" aria-live="polite"></section>
@@ -120,7 +182,42 @@
       return 'Unknown';
     }
 
-    function renderTargets(targets) {
+    function buildUtcDays(count) {
+      const days = [];
+      const now = new Date();
+      const todayUtc = Date.UTC(
+        now.getUTCFullYear(),
+        now.getUTCMonth(),
+        now.getUTCDate(),
+      );
+      for (let offset = count - 1; offset >= 0; offset -= 1) {
+        const dt = new Date(todayUtc - offset * 86400000);
+        days.push(dt.toISOString().slice(0, 10));
+      }
+      return days;
+    }
+
+    function squareColorClass(entry) {
+      if (!entry || entry.total === 0) return 'sq-grey';
+      if (entry.failed === 0) return 'sq-green';
+      if (entry.failed <= 9) return 'sq-yellow';
+      return 'sq-red';
+    }
+
+    function formatMinutesDown(failed, intervalSeconds) {
+      const mins = (failed * intervalSeconds) / 60;
+      return Number.isInteger(mins) ? String(mins) : mins.toFixed(1);
+    }
+
+    function buildTooltip(day, entry, intervalSeconds) {
+      if (!entry || entry.total === 0) {
+        return `${day} UTC: no data (0 checks)`;
+      }
+      const minsText = formatMinutesDown(entry.failed, intervalSeconds);
+      return `${day} UTC: ${minsText} min down (${entry.failed} failed / ${entry.total} checks)`;
+    }
+
+    function renderTargets(targets, dailyRows, intervalSeconds) {
       targetsEl.textContent = '';
       if (!targets || targets.length === 0) {
         const empty = document.createElement('p');
@@ -128,6 +225,12 @@
         empty.textContent = 'No enabled targets configured.';
         targetsEl.appendChild(empty);
         return;
+      }
+
+      const days = buildUtcDays(30);
+      const byTargetDay = new Map();
+      for (const row of dailyRows || []) {
+        byTargetDay.set(`${row.name}|${row.day}`, row);
       }
 
       for (const target of targets) {
@@ -159,18 +262,57 @@
 
         header.appendChild(title);
         header.appendChild(stats);
+
+        const grid = document.createElement('div');
+        grid.className = 'daily-grid';
+
+        for (const day of days) {
+          const entry = byTargetDay.get(`${target.name}|${day}`);
+          const sq = document.createElement('span');
+          sq.className = `day-square ${squareColorClass(entry)}`;
+          sq.dataset.day = day;
+          const tip = buildTooltip(day, entry, intervalSeconds);
+          sq.title = tip;
+          sq.setAttribute('aria-label', tip);
+          grid.appendChild(sq);
+        }
+
+        const axis = document.createElement('div');
+        axis.className = 'axis-labels';
+        const startLabel = document.createElement('span');
+        startLabel.textContent = `${days[0]} UTC`;
+        const endLabel = document.createElement('span');
+        endLabel.textContent = `${days[days.length - 1]} UTC (today)`;
+        axis.appendChild(startLabel);
+        axis.appendChild(endLabel);
+
         card.appendChild(header);
+        card.appendChild(grid);
+        card.appendChild(axis);
         targetsEl.appendChild(card);
       }
     }
 
     async function refresh() {
       try {
-        const res = await fetch('/api/status/current', { cache: 'no-store' });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
+        const [curRes, dailyRes] = await Promise.all([
+          fetch('/api/status/current', { cache: 'no-store' }),
+          fetch('/api/status/daily?days=30', { cache: 'no-store' }),
+        ]);
+        if (!curRes.ok) throw new Error(`current HTTP ${curRes.status}`);
+        if (!dailyRes.ok) throw new Error(`daily HTTP ${dailyRes.status}`);
+
+        const [curData, dailyData] = await Promise.all([
+          curRes.json(),
+          dailyRes.json(),
+        ]);
+
         errorBoxEl.hidden = true;
-        renderTargets(data.targets);
+        renderTargets(
+          curData.targets,
+          dailyData.rows,
+          dailyData.interval_seconds || 60,
+        );
         lastRefreshEl.textContent = `Updated ${new Date().toISOString()}`;
       } catch (err) {
         errorBoxEl.textContent = `Failed to load status: ${err.message}`;
