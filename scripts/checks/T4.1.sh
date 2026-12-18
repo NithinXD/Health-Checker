@@ -1,4 +1,10 @@
 #!/usr/bin/env bash
+# Purpose: Loads `.env`, rebuilds/starts `db` and `dashboard-api`, and verifies
+#          wrong password -> `401`, missing/invalid Bearer JWT -> `401`, valid
+#          login issues an 8h JWT, and guarded `/api/admin/session` returns `200`.
+# Risks:   Low-Medium. Uses 1 failed + 1 valid login against `POST /api/admin/login`
+#          (counts toward the `5 req/min` rate limit; may return `429` if other
+#          login tests ran within the last 60s). Non-destructive to DB data.
 set -euo pipefail
 
 if [[ -f .env ]]; then set -a; source .env; set +a; fi

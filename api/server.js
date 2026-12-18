@@ -139,14 +139,14 @@ app.get('/api/status/daily', async (req) => {
     pool.query(
       `SELECT
          t.name,
-         to_char((c.checked_at AT TIME ZONE 'UTC')::date, 'YYYY-MM-DD') AS day,
+         to_char((c.checked_at AT TIME ZONE 'Asia/Kolkata')::date, 'YYYY-MM-DD') AS day,
          count(*) FILTER (WHERE NOT c.ok)::int AS failed,
          count(*)::int AS total
        FROM checks c
        JOIN targets t ON t.id = c.target_id
        WHERE t.enabled = true
-         AND c.checked_at >= (((now() AT TIME ZONE 'UTC')::date - ($1::int - 1) * INTERVAL '1 day') AT TIME ZONE 'UTC')
-       GROUP BY t.id, t.name, (c.checked_at AT TIME ZONE 'UTC')::date
+         AND c.checked_at >= (((now() AT TIME ZONE 'Asia/Kolkata')::date - ($1::int - 1) * INTERVAL '1 day') AT TIME ZONE 'Asia/Kolkata')
+       GROUP BY t.id, t.name, (c.checked_at AT TIME ZONE 'Asia/Kolkata')::date
        ORDER BY t.id ASC, day ASC`,
       [days],
     ),

@@ -1,4 +1,10 @@
 #!/usr/bin/env bash
+# Purpose: Loads `.env`, rebuilds/starts all 6 services, verifies `admin.html`
+#          DOM/forms/dialog/`Disable` wording and absence of web storage usage,
+#          and tests interval update + target add/disable/delete against `/api/status/*`.
+# Risks:   Medium. Temporarily mutates `interval_seconds` to `30` and resets it
+#          to `60` on exit (overwriting custom intervals), adds/deletes temp target
+#          `t4_4_ui_test`, and uses 1 attempt from the `5/min` login rate limit.
 set -euo pipefail
 
 if [[ -f .env ]]; then set -a; source .env; set +a; fi

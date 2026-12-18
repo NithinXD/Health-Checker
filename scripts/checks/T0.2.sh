@@ -1,4 +1,11 @@
 #!/usr/bin/env bash
+# Purpose: Initializes Postgres from a clean volume (`down -v && up -d db`) and
+#          verifies `db/init.sql` creates `targets`, `checks`, `settings`, 3
+#          seeded targets, and the 4 seeded setting keys.
+# Risks:   HIGH (DESTRUCTIVE). Runs `docker compose down -v`, stopping all
+#          running Compose services and permanently deleting the `pgdata` volume
+#          (wiping all targets, check history, and custom settings). Also leaves
+#          only `db` running on exit.
 set -euo pipefail
 
 docker compose down -v

@@ -1,0 +1,364 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="app.diagrams.net" modified="2026-12-18T08:20:00.000Z" agent="Antigravity" version="24.7.17">
+  <diagram id="tab-topology" name="1. System &amp; Docker Topology">
+    <mxGraphModel dx="1420" dy="820" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1650" pageHeight="1020" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="b_2" value="Uptime Monitor — High-Level System &amp; Docker Compose Topology" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=20;fontStyle=1;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="30" y="20" width="950" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="b_3" value="All services orchestrated by docker-compose.yml • Secrets injected from git-ignored .env (.env.example committed) • No load balancer by design" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=12;fontColor=#475569;" vertex="1" parent="1">
+          <mxGeometry x="30" y="54" width="1100" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="b_4" value="Host Machine &amp; Browser Clients" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8fafc;strokeColor=#cbd5e1;strokeWidth=2;verticalAlign=top;align=left;spacingTop=8;spacingLeft=12;fontSize=13;fontStyle=1;fontColor=#334155;" vertex="1" parent="1">
+          <mxGeometry x="30" y="95" width="330" height="860" as="geometry" />
+        </mxCell>
+        <mxCell id="b_5" value="&lt;b&gt;Public Browser Client&lt;/b&gt;&#10;GET http://localhost:8080/&#10;• api/web/index.html (no build step)&#10;• Auto-refresh every 60s&#10;• Stale banner tick every 15s&#10;• Polls /api/status/current &amp; daily" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dcfce7;strokeColor=#16a34a;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#14532d;" vertex="1" parent="b_4">
+          <mxGeometry x="20" y="45" width="290" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="b_6" value="&lt;b&gt;Admin Browser / curl Client&lt;/b&gt;&#10;GET http://localhost:8080/admin.html&#10;• JWT stored ONLY in JS memory&#10;• POST /api/admin/login&#10;• GET/PUT /api/admin/settings&#10;• CRUD /api/admin/targets" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f3e8ff;strokeColor=#9333ea;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#581c87;" vertex="1" parent="b_4">
+          <mxGeometry x="20" y="195" width="290" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="b_7" value="&lt;b&gt;.env (git-ignored) &amp; .env.example&lt;/b&gt;&#10;• POSTGRES_USER=uptime&#10;• POSTGRES_PASSWORD (required :?)&#10;• POSTGRES_DB=uptime&#10;• JWT_SECRET (required :?)&#10;• ADMIN_PASSWORD (required :?)&#10;&#10;Compose interpolates DATABASE_URL:&#10;postgres://user:pass@db:5432/db" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fef3c7;strokeColor=#d97706;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#78350f;" vertex="1" parent="b_4">
+          <mxGeometry x="20" y="350" width="290" height="165" as="geometry" />
+        </mxCell>
+        <mxCell id="b_8" value="&lt;b&gt;Production Security Note (README.md)&lt;/b&gt;&#10;• Admin (/admin.html &amp; /api/admin/*) MUST&#10;  NOT be served over plain HTTP in prod.&#10;• Terminate TLS via reverse proxy&#10;  (Nginx / Caddy / Traefik) before :3000.&#10;• Run poller on an independent network so&#10;  shared network faults cannot blind it." style="shape=note;whiteSpace=wrap;html=1;backgroundOutline=1;size=14;fillColor=#fef9c3;strokeColor=#ca8a04;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#713f12;" vertex="1" parent="b_4">
+          <mxGeometry x="20" y="535" width="290" height="140" as="geometry" />
+        </mxCell>
+        <mxCell id="b_9" value="&lt;b&gt;Verification &amp; Scripts&lt;/b&gt;&#10;• scripts/checks/T0.1.sh .. T5.3.sh&#10;• Executable bash checkpoints per ticket&#10;• All 4 Milestone gates (M1–M4) verified&#10;• Section 9 E2E acceptance verified&#10;• T5.4 optional advisory lock skipped&#10;  (&quot;only if requested&quot;)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#94a3b8;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#0f172a;" vertex="1" parent="b_4">
+          <mxGeometry x="20" y="695" width="290" height="140" as="geometry" />
+        </mxCell>
+        <mxCell id="b_10" value="Docker Compose Bridge Network (contentstack_default)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#eff6ff;strokeColor=#93c5fd;strokeWidth=2;dashed=1;verticalAlign=top;align=left;spacingTop=8;spacingLeft=12;fontSize=13;fontStyle=1;fontColor=#1e3a8a;" vertex="1" parent="1">
+          <mxGeometry x="400" y="95" width="1210" height="860" as="geometry" />
+        </mxCell>
+        <mxCell id="b_11" value="&lt;b&gt;dashboard-api&lt;/b&gt;  (container_name: dashboard-api)&#10;Image: ./api/Dockerfile (node:20-alpine, EXPOSE 3000)&#10;Ports: &lt;b&gt;0.0.0.0:8080 -&gt; 3000&lt;/b&gt; • restart: always&#10;depends_on: db (condition: service_healthy)&#10;&#10;&lt;b&gt;api/server.js (Fastify v5, ESM &quot;type&quot;:&quot;module&quot;)&lt;/b&gt;&#10;• pg.Pool(max: 5) using process.env.DATABASE_URL&#10;• @fastify/rate-limit: 120/min global, 5/min on /login&#10;• @fastify/jwt: HS256 signed with JWT_SECRET (8h exp)&#10;• @fastify/static: serves api/web/ at /&#10;• Graceful SIGINT/SIGTERM shutdown&#10;&#10;&lt;b&gt;Rule:&lt;/b&gt; NEVER contacts server1..server3 directly!" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dbeafe;strokeColor=#3b82f6;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#1e3a8a;" vertex="1" parent="b_10">
+          <mxGeometry x="30" y="50" width="400" height="270" as="geometry" />
+        </mxCell>
+        <mxCell id="b_12" value="&lt;b&gt;db (Postgres 16)&lt;/b&gt;&#10;postgres:16-alpine&#10;Port 5432 (internal)&#10;Healthcheck: pg_isready" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=14;fillColor=#e0f2fe;strokeColor=#0284c7;strokeWidth=2;align=center;verticalAlign=middle;fontSize=12;fontStyle=1;fontColor=#0c4a6e;" vertex="1" parent="b_10">
+          <mxGeometry x="490" y="335" width="210" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="b_13" value="&lt;b&gt;Storage &amp; Init Mounts&lt;/b&gt;&#10;• Volume: pgdata -&gt; /var/lib/postgresql/data&#10;• Bind: ./db/init.sql -&gt; /docker-entrypoint-initdb.d/init.sql:ro&#10;• Tables: targets, checks (idx target_id, checked_at), settings&#10;• Seeded: server1..3 + 4 settings keys" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#94a3b8;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#0f172a;" vertex="1" parent="b_10">
+          <mxGeometry x="445" y="485" width="300" height="115" as="geometry" />
+        </mxCell>
+        <mxCell id="b_14" value="&lt;b&gt;poller&lt;/b&gt;  (container_name: poller)&#10;Image: ./poller/Dockerfile (node:20-alpine)&#10;restart: always • depends_on: db (service_healthy)&#10;&#10;&lt;b&gt;poller/poller.js (ESM &quot;type&quot;:&quot;module&quot;)&lt;/b&gt;&#10;• pg.Pool(max: 5) using process.env.DATABASE_URL&#10;• Infinite drift-compensated loop (interval - elapsed, min 1s)&#10;• Wrapped in try/catch (process never exits on transient error)&#10;• Reloads interval_seconds, timeout_ms, retention_days each cycle&#10;• Parallel HTTP GET via fetch + AbortSignal.timeout(timeout_ms)&#10;• Writes 1 checks row per enabled target (shared checked_at)&#10;• Upserts settings.last_cycle_at (ISO UTC) at cycle end&#10;• Retention purge on startup + once per 24h" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dcfce7;strokeColor=#16a34a;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#14532d;" vertex="1" parent="b_10">
+          <mxGeometry x="30" y="430" width="385" height="260" as="geometry" />
+        </mxCell>
+        <mxCell id="b_15" value="Monitored Servers (Dev Dummy Containers; Swappable in DB targets table)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fffbeb;strokeColor=#fcd34d;strokeWidth=2;verticalAlign=top;align=left;spacingTop=8;spacingLeft=12;fontSize=13;fontStyle=1;fontColor=#92400e;" vertex="1" parent="b_10">
+          <mxGeometry x="790" y="50" width="390" height="770" as="geometry" />
+        </mxCell>
+        <mxCell id="b_16" value="&lt;b&gt;server1&lt;/b&gt;  (container_name: server1)&#10;Image: node:20-alpine • restart: &quot;no&quot; • init: true&#10;http://server1:3000/health -&gt; 200 &quot;ok&quot; (404 elsewhere)&#10;(Seeded target id=1, enabled=true)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#94a3b8;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#0f172a;" vertex="1" parent="b_15">
+          <mxGeometry x="20" y="45" width="350" height="95" as="geometry" />
+        </mxCell>
+        <mxCell id="b_17" value="&lt;b&gt;server2&lt;/b&gt;  (container_name: server2)&#10;Image: node:20-alpine • restart: &quot;no&quot; • init: true&#10;http://server2:3000/health -&gt; 200 &quot;ok&quot; (404 elsewhere)&#10;(Used in stop/start failure tests; id=2)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#94a3b8;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#0f172a;" vertex="1" parent="b_15">
+          <mxGeometry x="20" y="160" width="350" height="95" as="geometry" />
+        </mxCell>
+        <mxCell id="b_18" value="&lt;b&gt;server3&lt;/b&gt;  (container_name: server3)&#10;Image: node:20-alpine • restart: &quot;no&quot; • init: true&#10;http://server3:3000/health -&gt; 200 &quot;ok&quot; (404 elsewhere)&#10;(Seeded target id=3, enabled=true)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#94a3b8;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#0f172a;" vertex="1" parent="b_15">
+          <mxGeometry x="20" y="275" width="350" height="95" as="geometry" />
+        </mxCell>
+        <mxCell id="b_19" value="&lt;b&gt;Real / Production Targets (Dynamic via Admin UI/API)&lt;/b&gt;&#10;Added via POST /api/admin/targets (http:// or https://)&#10;Disabled via PUT /api/admin/targets/:id { enabled: false }&#10;• Poller reads targets WHERE enabled = true each cycle&#10;• Dummy servers can be disabled without losing history" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f3e8ff;strokeColor=#9333ea;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#581c87;" vertex="1" parent="b_15">
+          <mxGeometry x="20" y="395" width="350" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="b_20" value="&lt;b&gt;Key Architectural Invariants&lt;/b&gt;&#10;1. Dashboard isolation: dashboard-api runs independently&#10;   of server1..3 so UI stays up when targets crash.&#10;2. Explicit failures: every check writes a row (pass/fail/&#10;   timeout). Missing row = &quot;no data&quot; (grey), NEVER &quot;up&quot;.&#10;3. Shared cycle timestamp: all checks in one poll cycle&#10;   share the exact same checked_at TIMESTAMPTZ.&#10;4. UTC everywhere: daily buckets &amp; 30-day grid use UTC." style="shape=note;whiteSpace=wrap;html=1;backgroundOutline=1;size=14;fillColor=#fef9c3;strokeColor=#ca8a04;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#713f12;" vertex="1" parent="b_15">
+          <mxGeometry x="20" y="550" width="350" height="190" as="geometry" />
+        </mxCell>
+        <mxCell id="e_21" value="HTTP :8080&#10;GET /, /api/status/*" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=11;fontColor=#1e293b;labelBackgroundColor=#ffffff;strokeColor=#16a34a;strokeWidth=2;" edge="1" parent="1" source="b_5" target="b_11">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_22" value="HTTP :8080&#10;Bearer JWT + /api/admin/*" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=11;fontColor=#1e293b;labelBackgroundColor=#ffffff;strokeColor=#9333ea;strokeWidth=2;" edge="1" parent="1" source="b_6" target="b_11">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_23" value="DATABASE_URL, JWT_SECRET,&#10;ADMIN_PASSWORD" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=11;fontColor=#1e293b;labelBackgroundColor=#ffffff;strokeColor=#d97706;dashed=1;" edge="1" parent="1" source="b_7" target="b_11">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_24" value="DATABASE_URL" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=11;fontColor=#1e293b;labelBackgroundColor=#ffffff;strokeColor=#d97706;dashed=1;" edge="1" parent="1" source="b_7" target="b_14">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_25" value="POSTGRES_USER/PASSWORD/DB" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=11;fontColor=#1e293b;labelBackgroundColor=#ffffff;strokeColor=#d97706;dashed=1;" edge="1" parent="1" source="b_7" target="b_12">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_26" value="SQL read/write&#10;(pg.Pool max:5)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=11;fontColor=#1e293b;labelBackgroundColor=#ffffff;strokeColor=#2563eb;strokeWidth=2;" edge="1" parent="1" source="b_11" target="b_12">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_27" value="Read settings &amp; targets;&#10;Write checks &amp; last_cycle_at" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=11;fontColor=#1e293b;labelBackgroundColor=#ffffff;strokeColor=#16a34a;strokeWidth=2;" edge="1" parent="1" source="b_14" target="b_12">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_28" value="Parallel GET :3000/health" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=11;fontColor=#1e293b;labelBackgroundColor=#ffffff;strokeColor=#16a34a;strokeWidth=1.5;" edge="1" parent="1" source="b_14" target="b_16">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_29" value="Parallel GET :3000/health" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=11;fontColor=#1e293b;labelBackgroundColor=#ffffff;strokeColor=#16a34a;strokeWidth=1.5;" edge="1" parent="1" source="b_14" target="b_17">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_30" value="Parallel GET :3000/health" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=11;fontColor=#1e293b;labelBackgroundColor=#ffffff;strokeColor=#16a34a;strokeWidth=1.5;" edge="1" parent="1" source="b_14" target="b_18">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_31" value="HTTP/HTTPS GET&#10;(AbortSignal.timeout)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=11;fontColor=#1e293b;labelBackgroundColor=#ffffff;strokeColor=#9333ea;dashed=1;strokeWidth=1.5;" edge="1" parent="1" source="b_14" target="b_19">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="tab-schema" name="2. Database Schema &amp; Queries">
+    <mxGraphModel dx="1420" dy="820" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1650" pageHeight="980" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="b_2" value="PostgreSQL 16 Schema, Seed Data, Indexing &amp; Query Mechanics (db/init.sql)" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=20;fontStyle=1;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="30" y="20" width="1050" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="b_3" value="Initialized once on empty pgdata volume • Foreign-key cascade deletes check history when target is deleted • All SQL queries 100% parameterized" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=12;fontColor=#475569;" vertex="1" parent="1">
+          <mxGeometry x="30" y="54" width="1150" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="b_4" value="&lt;b&gt;TABLE: targets&lt;/b&gt;&#10;──────────────────────────&#10;&lt;b&gt;PK  id&lt;/b&gt;          SERIAL&#10;    name        TEXT NOT NULL&#10;    health_url  TEXT NOT NULL&#10;    enabled     BOOLEAN NOT NULL DEFAULT true&#10;&#10;&lt;b&gt;Seed Rows (db/init.sql):&lt;/b&gt;&#10;1 | server1 | http://server1:3000/health | true&#10;2 | server2 | http://server2:3000/health | true&#10;3 | server3 | http://server3:3000/health | true" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dbeafe;strokeColor=#3b82f6;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#1e3a8a;" vertex="1" parent="1">
+          <mxGeometry x="40" y="110" width="360" height="225" as="geometry" />
+        </mxCell>
+        <mxCell id="b_5" value="&lt;b&gt;TABLE: checks&lt;/b&gt;&#10;────────────────────────────────────&#10;&lt;b&gt;PK  id&lt;/b&gt;           BIGSERIAL&#10;&lt;b&gt;FK  target_id&lt;/b&gt;    INT NOT NULL -&gt; targets(id) ON DELETE CASCADE&#10;    checked_at   TIMESTAMPTZ NOT NULL&#10;    ok           BOOLEAN NOT NULL&#10;    http_status  INT NULL  (null on network/timeout error)&#10;    latency_ms   INT NULL  (performance.now() rounded ms)&#10;    error        TEXT NULL (&quot;HTTP 503&quot;, &quot;TimeoutError&quot;, &quot;ENOTFOUND&quot;...)&#10;&#10;&lt;b&gt;INDEX:&lt;/b&gt; CREATE INDEX ON checks (target_id, checked_at);&#10;• Enables fast O(1) backward scan for latest N checks per target&#10;• Enables index range scan on daily UTC window &amp; retention purge" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dcfce7;strokeColor=#16a34a;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#14532d;" vertex="1" parent="1">
+          <mxGeometry x="480" y="110" width="450" height="260" as="geometry" />
+        </mxCell>
+        <mxCell id="b_6" value="&lt;b&gt;TABLE: settings&lt;/b&gt;&#10;──────────────────────────────────────&#10;&lt;b&gt;PK  key&lt;/b&gt;    TEXT&#10;    value  JSONB NOT NULL&#10;&#10;&lt;b&gt;Seed Rows (editable via /api/admin/settings):&lt;/b&gt;&#10;• interval_seconds : 60    (poll cycle period)&#10;• timeout_ms       : 5000  (AbortSignal.timeout)&#10;• retention_days   : 90    (check purge window)&#10;• failure_threshold: 1     (consecutive fails before Down)&#10;&#10;&lt;b&gt;Runtime Key (written by poller every cycle):&lt;/b&gt;&#10;• last_cycle_at    : &quot;2026-12-18T...Z&quot; (ISO UTC string)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fef3c7;strokeColor=#d97706;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#78350f;" vertex="1" parent="1">
+          <mxGeometry x="1010" y="110" width="430" height="250" as="geometry" />
+        </mxCell>
+        <mxCell id="e_7" value="target_id -&gt; id&#10;ON DELETE CASCADE" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=11;fontColor=#1e293b;labelBackgroundColor=#ffffff;strokeColor=#dc2626;strokeWidth=2;" edge="1" parent="1" source="b_5" target="b_4">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="b_8" value="&lt;b&gt;Poller SQL Operations (poller/poller.js)&lt;/b&gt;&#10;&#10;1. &lt;b&gt;Load Settings:&lt;/b&gt;&#10;   SELECT key, value FROM settings WHERE key IN ('interval_seconds','timeout_ms','retention_days')&#10;&#10;2. &lt;b&gt;Retention Cleanup (startup + every 24h):&lt;/b&gt;&#10;   DELETE FROM checks WHERE checked_at &amp;lt; now() - ($1::int * INTERVAL '1 day')&#10;&#10;3. &lt;b&gt;Load Enabled Targets:&lt;/b&gt;&#10;   SELECT id, name, health_url FROM targets WHERE enabled = true ORDER BY id&#10;&#10;4. &lt;b&gt;Batch Insert Cycle Results (shared checkedAt):&lt;/b&gt;&#10;   INSERT INTO checks (target_id, checked_at, ok, http_status, latency_ms, error) VALUES (...)&#10;&#10;5. &lt;b&gt;Upsert Heartbeat:&lt;/b&gt;&#10;   INSERT INTO settings (key, value) VALUES ('last_cycle_at', $1::jsonb)&#10;   ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#94a3b8;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="40" y="420" width="680" height="300" as="geometry" />
+        </mxCell>
+        <mxCell id="b_9" value="&lt;b&gt;API Read Queries (api/server.js)&lt;/b&gt;&#10;&#10;&lt;b&gt;GET /api/status/current (with failure_threshold = $1):&lt;/b&gt;&#10;• Reads last_cycle_at &amp;amp; failure_threshold from settings&#10;• Uses LEFT JOIN LATERAL over last $1 checks per enabled target:&#10;  SELECT max(checked_at), (array_agg(latency_ms ORDER BY checked_at DESC))[1],&#10;         count(*)::int AS recent_count, bool_and(NOT ok) AS recent_all_failed&#10;  FROM (SELECT ok, checked_at, latency_ms FROM checks&#10;        WHERE target_id = t.id ORDER BY checked_at DESC LIMIT $1::int) latest&#10;• ok = null if recent_count === 0; false iff recent_count &gt;= threshold &amp;&amp; recent_all_failed; else true&#10;&#10;&lt;b&gt;GET /api/status/daily?days=N (clamped 1..365, default 30):&lt;/b&gt;&#10;• WHERE t.enabled = true AND c.checked_at &amp;gt;= (((now() AT TIME ZONE 'UTC')::date - ($1::int - 1) * INTERVAL '1 day') AT TIME ZONE 'UTC')&#10;• GROUP BY t.id, t.name, (c.checked_at AT TIME ZONE 'UTC')::date&#10;• Returns day ('YYYY-MM-DD'), failed::int, total::int, plus interval_seconds" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#94a3b8;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="750" y="420" width="690" height="300" as="geometry" />
+        </mxCell>
+        <mxCell id="b_10" value="&lt;b&gt;Admin Write Queries (api/server.js)&lt;/b&gt;&#10;• &lt;b&gt;PUT /api/admin/settings:&lt;/b&gt; Bulk parameterized upsert using unnest($1::text[], $2::text[])::jsonb ON CONFLICT DO UPDATE&#10;• &lt;b&gt;POST /api/admin/targets:&lt;/b&gt; INSERT INTO targets (name, health_url, enabled) RETURNING id, name, health_url, enabled&#10;• &lt;b&gt;PUT /api/admin/targets/:id:&lt;/b&gt; Partial update with COALESCE($1, name), COALESCE($2, health_url), COALESCE($3, enabled)&#10;• &lt;b&gt;DELETE /api/admin/targets/:id:&lt;/b&gt; DELETE FROM targets WHERE id = $1 (cascades to checks; UI strongly prefers Disable)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f3e8ff;strokeColor=#9333ea;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#581c87;" vertex="1" parent="1">
+          <mxGeometry x="40" y="750" width="1400" height="130" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="tab-poller" name="3. Poller Lifecycle &amp; Error Paths">
+    <mxGraphModel dx="1420" dy="820" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1650" pageHeight="1000" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="b_2" value="Poller Worker Execution Loop &amp; Failure Handling (poller/poller.js)" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=20;fontStyle=1;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="30" y="20" width="950" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="b_3" value="Exported checkOne() &amp; cycle() for testability • Main loop guarded by import.meta.url === pathToFileURL(process.argv[1]).href" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=12;fontColor=#475569;" vertex="1" parent="1">
+          <mxGeometry x="30" y="54" width="1050" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="b_4" value="&lt;b&gt;Startup (isMain === true)&lt;/b&gt;&#10;• Validate DATABASE_URL -&gt; getPool() (pg.Pool max:5)&#10;• Register SIGINT / SIGTERM -&gt; shutdown():&#10;  stopping = true, clearTimeout(timer), await pool.end()&#10;• Invoke runLoop()" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dbeafe;strokeColor=#3b82f6;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#1e3a8a;" vertex="1" parent="1">
+          <mxGeometry x="40" y="105" width="360" height="125" as="geometry" />
+        </mxCell>
+        <mxCell id="b_5" value="&lt;b&gt;runLoop() Iteration Start&lt;/b&gt;&#10;• Check if (stopping) return&#10;• startedAt = Date.now()&#10;• intervalSeconds = 60 (default fallback)&#10;• Wrap cycle() in try / catch so DB or&#10;  unexpected errors NEVER crash process" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fef3c7;strokeColor=#d97706;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#78350f;" vertex="1" parent="1">
+          <mxGeometry x="40" y="260" width="360" height="125" as="geometry" />
+        </mxCell>
+        <mxCell id="b_6" value="&lt;b&gt;1. loadSettings(db)&lt;/b&gt;&#10;Read interval_seconds (60),&#10;timeout_ms (5000), retention_days (90)&#10;from settings (parsePositiveInt &gt;= 1)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#94a3b8;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="470" y="105" width="280" height="105" as="geometry" />
+        </mxCell>
+        <mxCell id="b_7" value="&lt;b&gt;2. runRetentionIfDue(db, retentionDays)&lt;/b&gt;&#10;Runs if lastRetentionAt === 0 (startup)&#10;OR Date.now() - lastRetentionAt &gt;= 24h.&#10;DELETE checks older than retention_days" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#94a3b8;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="790" y="105" width="300" height="105" as="geometry" />
+        </mxCell>
+        <mxCell id="b_8" value="&lt;b&gt;3. Fetch Enabled Targets &amp; Timestamp&lt;/b&gt;&#10;checkedAt = new Date() (shared by cycle)&#10;SELECT id, name, health_url&#10;FROM targets WHERE enabled = true ORDER BY id" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#94a3b8;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="1130" y="105" width="320" height="105" as="geometry" />
+        </mxCell>
+        <mxCell id="b_9" value="&lt;b&gt;4. Parallel Target Polling&lt;/b&gt;&#10;await Promise.all(&#10;  targets.map(t =&gt; checkOne(t, timeoutMs))&#10;)&#10;All targets checked concurrently" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dcfce7;strokeColor=#16a34a;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#14532d;" vertex="1" parent="1">
+          <mxGeometry x="1130" y="250" width="320" height="105" as="geometry" />
+        </mxCell>
+        <mxCell id="b_10" value="&lt;b&gt;5. Persist &amp; Heartbeat&lt;/b&gt;&#10;• insertCheckResults(checkedAt, results)&#10;  Single multi-row parameterized INSERT&#10;• upsertLastCycleAt(db)&#10;  Writes ISO timestamp to settings.last_cycle_at" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dcfce7;strokeColor=#16a34a;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#14532d;" vertex="1" parent="1">
+          <mxGeometry x="790" y="250" width="300" height="115" as="geometry" />
+        </mxCell>
+        <mxCell id="b_11" value="&lt;b&gt;6. Drift-Compensated Reschedule&lt;/b&gt;&#10;elapsedMs = Date.now() - startedAt&#10;delayMs = Math.max(1000, intervalSeconds * 1000 - elapsedMs)&#10;timer = setTimeout(runLoop, delayMs)&#10;• Never overlaps slow cycles (unlike setInterval)&#10;• Enforces 1s minimum delay floor" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dbeafe;strokeColor=#3b82f6;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#1e3a8a;" vertex="1" parent="1">
+          <mxGeometry x="40" y="430" width="360" height="135" as="geometry" />
+        </mxCell>
+        <mxCell id="e_12" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=11;fontColor=#1e293b;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="b_4" target="b_5">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_13" value="try { await cycle() }" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=11;fontColor=#1e293b;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="b_5" target="b_6">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_14" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=11;fontColor=#1e293b;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="b_6" target="b_7">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_15" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=11;fontColor=#1e293b;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="b_7" target="b_8">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_16" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=11;fontColor=#1e293b;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="b_8" target="b_9">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_17" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=11;fontColor=#1e293b;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="b_9" target="b_10">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_18" value="return intervalSeconds" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=11;fontColor=#1e293b;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="b_10" target="b_11">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_19" value="catch (err) -&gt; log error,&#10;keep fallback interval 60s" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=11;fontColor=#1e293b;labelBackgroundColor=#ffffff;strokeColor=#dc2626;dashed=1;" edge="1" parent="1" source="b_5" target="b_11">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_20" value="after delayMs" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=11;fontColor=#1e293b;labelBackgroundColor=#ffffff;strokeColor=#2563eb;strokeWidth=2;" edge="1" parent="1" source="b_11" target="b_5">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="b_21" value="&lt;b&gt;checkOne(target, timeoutMs)&lt;/b&gt;&#10;start = performance.now()&#10;fetch(target.health_url, {&#10;  method: &quot;GET&quot;,&#10;  signal: AbortSignal.timeout(timeoutMs)&#10;})" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f3e8ff;strokeColor=#9333ea;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#581c87;" vertex="1" parent="1">
+          <mxGeometry x="470" y="450" width="280" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="b_22" value="HTTP response&#10;received?" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fef3c7;strokeColor=#d97706;strokeWidth=1.5;fontSize=11;fontStyle=1;fontColor=#78350f;" vertex="1" parent="1">
+          <mxGeometry x="820" y="465" width="140" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="b_23" value="&lt;b&gt;res.status === 200&lt;/b&gt;&#10;await res.body?.cancel().catch(()=&gt;{})&#10;ok: true&#10;httpStatus: 200&#10;latencyMs: Math.round(elapsed)&#10;error: null" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dcfce7;strokeColor=#16a34a;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#14532d;" vertex="1" parent="1">
+          <mxGeometry x="1040" y="410" width="390" height="115" as="geometry" />
+        </mxCell>
+        <mxCell id="b_24" value="&lt;b&gt;res.status !== 200 (e.g. 404, 500, 503)&lt;/b&gt;&#10;await res.body?.cancel().catch(()=&gt;{})&#10;ok: false&#10;httpStatus: res.status&#10;latencyMs: Math.round(elapsed)&#10;error: &quot;HTTP &quot; + res.status" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fef3c7;strokeColor=#d97706;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#78350f;" vertex="1" parent="1">
+          <mxGeometry x="1040" y="550" width="390" height="115" as="geometry" />
+        </mxCell>
+        <mxCell id="b_25" value="&lt;b&gt;catch (err) — Network / Timeout Error&lt;/b&gt;&#10;ok: false, httpStatus: null, latencyMs: Math.round(elapsed)&#10;&lt;b&gt;extractErrorName(err):&lt;/b&gt;&#10;• Timeout (AbortSignal.timeout) -&gt; &quot;TimeoutError&quot;&#10;• Stopped Docker container -&gt; err.cause.code = &quot;ENOTFOUND&quot;&#10;• Closed TCP port (single or dual-stack AggregateError) -&gt;&#10;  err.cause.code || err.cause.errors[0].code = &quot;ECONNREFUSED&quot;&#10;• Fallback -&gt; err.cause.name || err.name || &quot;Error&quot;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fee2e2;strokeColor=#dc2626;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#7f1d1d;" vertex="1" parent="1">
+          <mxGeometry x="470" y="650" width="500" height="165" as="geometry" />
+        </mxCell>
+        <mxCell id="e_26" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=11;fontColor=#1e293b;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="b_21" target="b_22">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_27" value="status === 200" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=11;fontColor=#1e293b;labelBackgroundColor=#ffffff;strokeColor=#16a34a;" edge="1" parent="1" source="b_22" target="b_23">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_28" value="status !== 200" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=11;fontColor=#1e293b;labelBackgroundColor=#ffffff;strokeColor=#d97706;" edge="1" parent="1" source="b_22" target="b_24">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_29" value="throws exception" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=11;fontColor=#1e293b;labelBackgroundColor=#ffffff;strokeColor=#dc2626;" edge="1" parent="1" source="b_22" target="b_25">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="tab-api" name="4. Dashboard API &amp; Security Flow">
+    <mxGraphModel dx="1420" dy="820" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1650" pageHeight="1020" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="b_2" value="Dashboard API Pipeline, Endpoints, Auth &amp; Validation (api/server.js)" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=20;fontStyle=1;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="30" y="20" width="950" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="b_3" value="Fastify v5 • Fails fast at startup if DATABASE_URL, JWT_SECRET, or ADMIN_PASSWORD is missing • pg.Pool(max: 5)" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=12;fontColor=#475569;" vertex="1" parent="1">
+          <mxGeometry x="30" y="54" width="1050" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="b_4" value="&lt;b&gt;Startup &amp; Plugin Registration&lt;/b&gt;&#10;1. Validate env: DATABASE_URL, JWT_SECRET, ADMIN_PASSWORD&#10;2. @fastify/rate-limit: global max 120 / 1 min&#10;   (trustProxy false -&gt; IP cannot be spoofed via header)&#10;3. @fastify/jwt: secret = JWT_SECRET, sign expiresIn: &quot;8h&quot;&#10;4. @fastify/static: root = ./web, prefix = &quot;/&quot;&#10;5. Graceful SIGINT/SIGTERM: app.close() + pool.end()" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dbeafe;strokeColor=#3b82f6;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#1e3a8a;" vertex="1" parent="1">
+          <mxGeometry x="40" y="110" width="400" height="165" as="geometry" />
+        </mxCell>
+        <mxCell id="b_5" value="&lt;b&gt;POST /api/admin/login&lt;/b&gt;  (Public + Strict Rate Limit)&#10;• Route override: rateLimit { max: 5, timeWindow: &quot;1 minute&quot; }&#10;  (6th rapid attempt returns &lt;b&gt;HTTP 429&lt;/b&gt;)&#10;• passwordsMatch(candidate, ADMIN_PASSWORD):&#10;  SHA-256 hash both -&gt; crypto.timingSafeEqual (constant-time)&#10;• Match -&gt; 200 { token: app.jwt.sign({ role: &quot;admin&quot; }, 8h) }&#10;• Mismatch / non-string -&gt; &lt;b&gt;HTTP 401&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fef3c7;strokeColor=#d97706;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#78350f;" vertex="1" parent="1">
+          <mxGeometry x="40" y="310" width="400" height="165" as="geometry" />
+        </mxCell>
+        <mxCell id="b_6" value="&lt;b&gt;adminOnly preHandler Hook&lt;/b&gt;&#10;• Attached to every /api/admin/* route except /login&#10;• Calls await req.jwtVerify() (Authorization: Bearer &amp;lt;token&amp;gt;)&#10;• Checks req.user?.role === &quot;admin&quot;&#10;• Missing, expired, tampered, or invalid token -&gt; &lt;b&gt;HTTP 401&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fee2e2;strokeColor=#dc2626;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#7f1d1d;" vertex="1" parent="1">
+          <mxGeometry x="40" y="510" width="400" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="b_7" value="&lt;b&gt;Static Web Hosting (@fastify/static)&lt;/b&gt;&#10;• GET / -&gt; api/web/index.html&#10;• GET /admin.html -&gt; api/web/admin.html&#10;• No frontend build toolchain required" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#94a3b8;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="40" y="675" width="400" height="105" as="geometry" />
+        </mxCell>
+        <mxCell id="b_8" value="Public Endpoints (Auth: none • Rate Limit: 120 req/min)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8fafc;strokeColor=#cbd5e1;strokeWidth=2;verticalAlign=top;align=left;spacingTop=8;spacingLeft=12;fontSize=13;fontStyle=1;fontColor=#334155;" vertex="1" parent="1">
+          <mxGeometry x="490" y="110" width="520" height="420" as="geometry" />
+        </mxCell>
+        <mxCell id="b_9" value="&lt;b&gt;GET /health&lt;/b&gt;&#10;Returns 200 { &quot;status&quot;: &quot;ok&quot; } (independent of monitored targets)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dcfce7;strokeColor=#16a34a;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#14532d;" vertex="1" parent="b_8">
+          <mxGeometry x="20" y="45" width="480" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="b_10" value="&lt;b&gt;GET /api/status/current&lt;/b&gt;&#10;• Queries settings (last_cycle_at, failure_threshold) &amp;amp; enabled targets&#10;• Evaluates last failure_threshold checks per target via LATERAL:&#10;  - 0 checks -&gt; ok: null&#10;  - count &amp;gt;= threshold AND all failed -&gt; ok: false&#10;  - Otherwise -&gt; ok: true (absorbs single blips when threshold &amp;gt; 1)&#10;• Returns { poller_last_cycle, targets: [{ id, name, ok, checked_at, latency_ms }] }" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dcfce7;strokeColor=#16a34a;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#14532d;" vertex="1" parent="b_8">
+          <mxGeometry x="20" y="120" width="480" height="155" as="geometry" />
+        </mxCell>
+        <mxCell id="b_11" value="&lt;b&gt;GET /api/status/daily?days=N&lt;/b&gt;&#10;• Parses N: default 30, clamped [1, 365] (e.g. ?days=9999 -&gt; 365)&#10;• Aggregates UTC date buckets over enabled targets&#10;• Returns { days, interval_seconds, rows: [{ name, day, failed, total }] }" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dcfce7;strokeColor=#16a34a;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#14532d;" vertex="1" parent="b_8">
+          <mxGeometry x="20" y="290" width="480" height="105" as="geometry" />
+        </mxCell>
+        <mxCell id="b_12" value="Protected Admin Endpoints (preHandler: [adminOnly])" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fffbeb;strokeColor=#fcd34d;strokeWidth=2;verticalAlign=top;align=left;spacingTop=8;spacingLeft=12;fontSize=13;fontStyle=1;fontColor=#92400e;" vertex="1" parent="1">
+          <mxGeometry x="1050" y="110" width="550" height="770" as="geometry" />
+        </mxCell>
+        <mxCell id="b_13" value="&lt;b&gt;GET /api/admin/session&lt;/b&gt;&#10;Returns 200 { ok: true, role: &quot;admin&quot; } (token verification check)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f3e8ff;strokeColor=#9333ea;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#581c87;" vertex="1" parent="b_12">
+          <mxGeometry x="20" y="45" width="510" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="b_14" value="&lt;b&gt;GET /api/admin/settings  &amp;amp;  PUT /api/admin/settings&lt;/b&gt;&#10;• GET returns { interval_seconds, timeout_ms, retention_days, failure_threshold }&#10;• PUT validates non-empty plain object, known keys only, and&#10;  typeof val === &quot;number&quot; &amp;amp;&amp;amp; Number.isInteger(val) &amp;amp;&amp;amp; val &amp;gt;= 1 (else &lt;b&gt;400&lt;/b&gt;)&#10;• Upserts via unnest(...) and returns { ok: true, ...settings }" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f3e8ff;strokeColor=#9333ea;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#581c87;" vertex="1" parent="b_12">
+          <mxGeometry x="20" y="125" width="510" height="140" as="geometry" />
+        </mxCell>
+        <mxCell id="b_15" value="&lt;b&gt;GET /api/admin/targets&lt;/b&gt;&#10;SELECT id, name, health_url, enabled FROM targets ORDER BY id ASC&#10;Returns 200 { targets: [...] } (includes both enabled and disabled targets)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f3e8ff;strokeColor=#9333ea;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#581c87;" vertex="1" parent="b_12">
+          <mxGeometry x="20" y="285" width="510" height="85" as="geometry" />
+        </mxCell>
+        <mxCell id="b_16" value="&lt;b&gt;POST /api/admin/targets&lt;/b&gt;&#10;• Validates non-empty trimmed name (400 if empty)&#10;• isValidHttpUrl(health_url): new URL() protocol must be http: or https: (else 400)&#10;• Optional boolean enabled (default true; 400 if non-boolean)&#10;• Inserts and returns &lt;b&gt;201&lt;/b&gt; { id, name, health_url, enabled }" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f3e8ff;strokeColor=#9333ea;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#581c87;" vertex="1" parent="b_12">
+          <mxGeometry x="20" y="390" width="510" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="b_17" value="&lt;b&gt;PUT /api/admin/targets/:id&lt;/b&gt;&#10;• parsePositiveId(id) regex /^\d+$/ &amp;amp;&amp;amp; &gt;= 1 (else &lt;b&gt;400&lt;/b&gt;)&#10;• Supports partial or full update of name, health_url, enabled (at least 1 required)&#10;• Returns &lt;b&gt;404&lt;/b&gt; if not found, else &lt;b&gt;200&lt;/b&gt; updated row" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f3e8ff;strokeColor=#9333ea;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#581c87;" vertex="1" parent="b_12">
+          <mxGeometry x="20" y="530" width="510" height="105" as="geometry" />
+        </mxCell>
+        <mxCell id="b_18" value="&lt;b&gt;DELETE /api/admin/targets/:id&lt;/b&gt;&#10;• parsePositiveId(id) -&gt; 400 if invalid&#10;• Deletes target (cascades checks) -&gt; 404 if missing, else &lt;b&gt;200&lt;/b&gt; { ok: true, id }" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fee2e2;strokeColor=#dc2626;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#7f1d1d;" vertex="1" parent="b_12">
+          <mxGeometry x="20" y="655" width="510" height="85" as="geometry" />
+        </mxCell>
+        <mxCell id="e_19" value="allows public traffic" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=11;fontColor=#1e293b;labelBackgroundColor=#ffffff;strokeColor=#16a34a;" edge="1" parent="1" source="b_4" target="b_8">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_20" value="issues 8h Bearer JWT" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=11;fontColor=#1e293b;labelBackgroundColor=#ffffff;strokeColor=#d97706;" edge="1" parent="1" source="b_5" target="b_6">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_21" value="passes valid admin JWT" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=11;fontColor=#1e293b;labelBackgroundColor=#ffffff;strokeColor=#9333ea;strokeWidth=2;" edge="1" parent="1" source="b_6" target="b_12">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="tab-ui" name="5. Web UI (index &amp; admin)">
+    <mxGraphModel dx="1420" dy="820" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1650" pageHeight="980" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="b_2" value="Frontend Architecture — Static Vanilla HTML/JS Pages (api/web/)" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=20;fontStyle=1;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="30" y="20" width="950" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="b_3" value="Zero build step • Strict XSS safety via createElement() + textContent (no innerHTML with server data) • Token in memory only" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=12;fontColor=#475569;" vertex="1" parent="1">
+          <mxGeometry x="30" y="54" width="1050" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="b_4" value="Public Status Dashboard — api/web/index.html (GET /)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#eff6ff;strokeColor=#93c5fd;strokeWidth=2;dashed=1;verticalAlign=top;align=left;spacingTop=8;spacingLeft=12;fontSize=13;fontStyle=1;fontColor=#1e3a8a;" vertex="1" parent="1">
+          <mxGeometry x="30" y="100" width="770" height="810" as="geometry" />
+        </mxCell>
+        <mxCell id="b_5" value="&lt;b&gt;Data Fetching &amp;amp; Timers&lt;/b&gt;&#10;• refresh() runs on page load + setInterval(refresh, 60000)&#10;• Fetches in parallel (cache: &quot;no-store&quot;):&#10;  1. GET /api/status/current&#10;  2. GET /api/status/daily?days=30&#10;• Error handling: displays #error-box if either request fails" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#94a3b8;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#0f172a;" vertex="1" parent="b_4">
+          <mxGeometry x="20" y="45" width="730" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="b_6" value="&lt;b&gt;Stale Poller Warning Banner (#stale-warning)&lt;/b&gt;&#10;• updateStaleBanner(lastPollerCycle) runs on every refresh AND every 15s (setInterval)&#10;• STALE_THRESHOLD_MS = 3 * 60 * 1000 (3 minutes)&#10;• Shows amber alert banner if poller_last_cycle is null, unparseable, or age &amp;gt; 3m&#10;• Hides automatically as soon as fresh heartbeat arrives (&amp;lt;= 3m)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fef3c7;strokeColor=#d97706;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#78350f;" vertex="1" parent="b_4">
+          <mxGeometry x="20" y="185" width="730" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="b_7" value="&lt;b&gt;Live Status Dots per Target&lt;/b&gt;&#10;• ok === true  -&gt; .dot-green (#16a34a) + &quot;Up · {latency_ms} ms&quot;&#10;• ok === false -&gt; .dot-red   (#dc2626) + &quot;Down · {latency_ms} ms&quot;&#10;• ok === null  -&gt; .dot-grey  (#94a3b8) + &quot;Unknown&quot;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dcfce7;strokeColor=#16a34a;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#14532d;" vertex="1" parent="b_4">
+          <mxGeometry x="20" y="325" width="730" height="95" as="geometry" />
+        </mxCell>
+        <mxCell id="b_8" value="&lt;b&gt;30-Day UTC Downtime Grid &amp;amp; Tooltips&lt;/b&gt;&#10;• buildUtcDays(30) generates exact 30 UTC calendar dates [today-29d .. today]&#10;• Lookup map by &quot;${row.name}|${row.day}&quot; guarantees missing days render (never omitted)&#10;• Square colour rules:&#10;  - No entry / total === 0 -&gt; .sq-grey  (No data)&#10;  - failed === 0           -&gt; .sq-green (0 failed)&#10;  - failed 1..9            -&gt; .sq-yellow (1–9 failed)&#10;  - failed &amp;gt;= 10          -&gt; .sq-red   (10+ failed)&#10;• Tooltip (title + aria-label):&#10;  &quot;{day} UTC: {minutesDown} min down ({failed} failed / {total} checks)&quot;&#10;  where minutesDown = (failed * dailyData.interval_seconds) / 60&#10;• Explicit UTC note + legend shown in subbar &amp;amp; axis labels" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#94a3b8;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#0f172a;" vertex="1" parent="b_4">
+          <mxGeometry x="20" y="440" width="730" height="245" as="geometry" />
+        </mxCell>
+        <mxCell id="b_9" value="&lt;b&gt;Navigation&lt;/b&gt;&#10;Header includes link to /admin.html (&quot;Admin&quot;)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#94a3b8;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#0f172a;" vertex="1" parent="b_4">
+          <mxGeometry x="20" y="705" width="730" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="b_10" value="Admin Console — api/web/admin.html (GET /admin.html)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fffbeb;strokeColor=#fcd34d;strokeWidth=2;verticalAlign=top;align=left;spacingTop=8;spacingLeft=12;fontSize=13;fontStyle=1;fontColor=#92400e;" vertex="1" parent="1">
+          <mxGeometry x="830" y="100" width="790" height="810" as="geometry" />
+        </mxCell>
+        <mxCell id="b_11" value="&lt;b&gt;In-Memory Auth State &amp;amp; Login Flow&lt;/b&gt;&#10;• let authToken = null; (strictly JS memory — NO localStorage, sessionStorage, or cookies)&#10;• Page reload or navigation clears authToken -&gt; returns to login form&#10;• Login submit -&gt; POST /api/admin/login { password } -&gt; stores token -&gt; loads settings &amp;amp; targets&#10;• Any non-login 401 response clears authToken, hides #admin-panel, shows session-expired banner&#10;• Log out button clears authToken &amp;amp; editing state" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f3e8ff;strokeColor=#9333ea;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#581c87;" vertex="1" parent="b_10">
+          <mxGeometry x="20" y="45" width="750" height="145" as="geometry" />
+        </mxCell>
+        <mxCell id="b_12" value="&lt;b&gt;Monitoring Settings Form (#settings-form)&lt;/b&gt;&#10;• Loads initial values from GET /api/admin/settings&#10;• 4 numeric inputs (min=&quot;1&quot;, step=&quot;1&quot;): interval_seconds, timeout_ms, retention_days, failure_threshold&#10;• Save Settings -&gt; PUT /api/admin/settings -&gt; displays confirmation banner (no poller restart needed)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#94a3b8;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#0f172a;" vertex="1" parent="b_10">
+          <mxGeometry x="20" y="210" width="750" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="b_13" value="&lt;b&gt;Add Target Form (#add-target-form)&lt;/b&gt;&#10;• Inputs: Name (text), Health URL (url), Enabled (checkbox, default checked)&#10;• Submit -&gt; POST /api/admin/targets -&gt; resets inputs &amp;amp; reloads targets table" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#94a3b8;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#0f172a;" vertex="1" parent="b_10">
+          <mxGeometry x="20" y="340" width="750" height="95" as="geometry" />
+        </mxCell>
+        <mxCell id="b_14" value="&lt;b&gt;Targets Table (#targets-tbody) — Edit, Disable, Delete&lt;/b&gt;&#10;• Shows ID, Name, Health URL, Status badge (Enabled/Disabled), Actions&#10;• &lt;b&gt;Edit:&lt;/b&gt; toggles inline inputs for Name &amp;amp; Health URL + Save (PUT) / Cancel buttons&#10;• &lt;b&gt;Disable / Enable:&lt;/b&gt; one-click PUT { enabled: !target.enabled } (wording prefers Disable to keep history)&#10;• &lt;b&gt;Delete:&lt;/b&gt; opens native &amp;lt;dialog id=&quot;delete-dialog&quot;&amp;gt; warning that deletion cascades check history" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#94a3b8;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#0f172a;" vertex="1" parent="b_10">
+          <mxGeometry x="20" y="455" width="750" height="145" as="geometry" />
+        </mxCell>
+        <mxCell id="b_15" value="&lt;b&gt;Delete Confirmation Dialog (&amp;lt;dialog id=&quot;delete-dialog&quot;&amp;gt;)&lt;/b&gt;&#10;• Warning text: explains deleting permanently removes target &amp;amp; all check history&#10;• 3 actions: &quot;Cancel&quot;, &quot;Disable Instead&quot; (PUT { enabled: false }, hidden if already disabled),&#10;  and &quot;Delete Permanently&quot; (DELETE /api/admin/targets/:id)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fee2e2;strokeColor=#dc2626;strokeWidth=1.5;align=left;verticalAlign=top;spacingTop=8;spacingLeft=10;spacingRight=10;fontSize=11;fontColor=#7f1d1d;" vertex="1" parent="b_10">
+          <mxGeometry x="20" y="620" width="750" height="115" as="geometry" />
+        </mxCell>
+        <mxCell id="e_16" value="poller_last_cycle" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=11;fontColor=#1e293b;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="b_5" target="b_6">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_17" value="curData.targets" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=11;fontColor=#1e293b;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="b_5" target="b_7">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_18" value="dailyData.rows + interval_seconds" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=11;fontColor=#1e293b;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="b_5" target="b_8">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_19" value="on login -&gt; GET /settings" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=11;fontColor=#1e293b;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="b_11" target="b_12">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_20" value="on login -&gt; GET /targets" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=11;fontColor=#1e293b;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="b_11" target="b_14">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_21" value="Delete click -&gt; showModal()" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;fontSize=11;fontColor=#1e293b;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="b_14" target="b_15">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

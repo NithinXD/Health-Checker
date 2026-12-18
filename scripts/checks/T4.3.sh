@@ -1,4 +1,10 @@
 #!/usr/bin/env bash
+# Purpose: Loads `.env`, rebuilds/starts all 6 services, checks unauth `401` and
+#          invalid URL `400` validation, creates `t4_3_temp`, waits for a poll row,
+#          sets `enabled=false` to verify checks stop, then deletes the temp target.
+# Risks:   Low-Medium. Temporarily creates a target and check rows (removed by
+#          `DELETE` / `EXIT` trap). Assumes `target_id=1` is enabled to detect the
+#          post-disable cycle; uses 1 attempt from the `5/min` login rate limit.
 set -euo pipefail
 
 if [[ -f .env ]]; then set -a; source .env; set +a; fi

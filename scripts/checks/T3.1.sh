@@ -1,4 +1,10 @@
 #!/usr/bin/env bash
+# Purpose: Rebuilds/starts all 6 services, verifies `/` serves `index.html` with
+#          dot CSS classes and `/api/status/current` integration, and checks that
+#          `/api/status/current` currently returns 3 enabled targets all `ok: true`.
+# Risks:   Low-Medium. Rebuilds `dashboard-api` if changed; fails if you have
+#          added or disabled targets (expects `targets.length === 3`) or if any
+#          monitored server is currently down.
 set -euo pipefail
 export MSYS_NO_PATHCONV=1
 

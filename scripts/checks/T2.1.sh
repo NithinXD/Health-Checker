@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+# Purpose: Rebuilds/starts `db` and `dashboard-api` and verifies `GET /health`
+#          on `http://localhost:8080/health` returns `{"status":"ok"}`.
+# Risks:   Low. Rebuilds/recreates `dashboard-api` if code changed (resetting
+#          in-memory rate-limit counters) and requires host port `8080` to be
+#          available. Non-destructive to DB data.
 set -euo pipefail
 export MSYS_NO_PATHCONV=1
 

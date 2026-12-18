@@ -1,4 +1,11 @@
 #!/usr/bin/env bash
+# Purpose: Rebuilds/starts `db`, `server1`..`server3`, and `poller`; unit-tests
+#          `checkOne()` error paths (`HTTP 503`, `TimeoutError`, `ECONNREFUSED`);
+#          stops `server2` for ~2m to confirm `ok=false` rows; restarts `server2`
+#          and confirms recovery to `ok=true`.
+# Risks:   Medium. Stops `server2` for ~2 minutes (writing real `ok=false` rows
+#          into `checks` and adding downtime to today's stats). If aborted with
+#          Ctrl+C before line 77, `server2` remains stopped (`docker start server2`).
 set -euo pipefail
 export MSYS_NO_PATHCONV=1
 

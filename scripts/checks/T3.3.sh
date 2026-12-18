@@ -1,4 +1,10 @@
 #!/usr/bin/env bash
+# Purpose: Rebuilds/starts all 6 services, checks `index.html` contains stale
+#          banner logic (`> 3m`), stops `poller` for 3-4m until `poller_last_cycle`
+#          exceeds 3 minutes old, then starts `poller` and verifies recovery.
+# Risks:   Medium. Stops `poller` for 3-4 minutes, leaving a real gap in check
+#          collection (no rows written during that time) and displaying the stale
+#          warning banner on the live dashboard. `EXIT` trap restarts `poller`.
 set -euo pipefail
 export MSYS_NO_PATHCONV=1
 

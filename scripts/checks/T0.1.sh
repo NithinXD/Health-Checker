@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+# Purpose: Verifies the Section 4 project skeleton files/directories exist and
+#          starts Postgres (`db`) via Compose, waiting up to 60s for healthy status.
+# Risks:   Low. Leaves the `db` container running using the existing `pgdata`
+#          volume (non-destructive). Fails if `.env` is missing required secrets
+#          used by `docker-compose.yml`.
 set -euo pipefail
 
 required_files=(

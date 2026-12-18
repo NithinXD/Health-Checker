@@ -1,4 +1,11 @@
 #!/usr/bin/env bash
+# Purpose: Rebuilds/starts all 6 services; checks `/api/status/current` baseline,
+#          verifies an unchecked temp target returns `ok: null`, stops `server2`
+#          for up to 2m until `ok: false`, and starts `server2` to confirm `ok: true`.
+# Risks:   Medium. Stops `server2` for up to 2m (recording real `ok=false` rows in
+#          `checks`), temporarily inserts/deletes `t2_2_empty_target`, and expects
+#          exactly 3 enabled `ok: true` targets on baseline (extra or down custom
+#          targets cause the baseline loop to wait ~100s before continuing).
 set -euo pipefail
 export MSYS_NO_PATHCONV=1
 

@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+# Purpose: Rebuilds/starts `db` and `dashboard-api`, verifies 20 rapid public GETs
+#          succeed (`200`), then sends 6 rapid wrong-password logins confirming `401`
+#          x5 followed by HTTP `429`, and restarts `dashboard-api` to clear buckets.
+# Risks:   Low-Medium. Restarts `dashboard-api` twice (brief ~1-2s API interruption
+#          each time, clearing in-memory rate-limit counters). Non-destructive to DB.
 set -euo pipefail
 
 docker compose up -d --build db dashboard-api

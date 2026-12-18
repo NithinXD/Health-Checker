@@ -1,4 +1,11 @@
 #!/usr/bin/env bash
+# Purpose: Verifies `.env` is git-ignored/untracked, `.env.example` exists, Compose
+#          has no hardcoded secrets, and `README.md` covers key topics; then clones
+#          HEAD to a temp dir with `.env` and verifies `docker compose up --build -d`.
+# Risks:   HIGH (DESTRUCTIVE). Runs `docker compose down -v` on the main workspace
+#          to free container names and port `8080`, permanently wiping the `pgdata`
+#          volume (all targets, history, and custom settings). Also `git clone .`
+#          only tests committed HEAD (uncommitted local edits are ignored).
 set -euo pipefail
 
 # 1) Verify .env is git-ignored and not tracked, and .env.example exists

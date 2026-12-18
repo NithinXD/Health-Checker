@@ -1,4 +1,11 @@
 #!/usr/bin/env bash
+# Purpose: Rebuilds/starts `db`, `server1`..`server3`, and `poller`; waits for
+#          `last_cycle_at`; updates `interval_seconds` to `15` in DB and confirms
+#          ~15s cycle cadence and advancing heartbeat without restarting `poller`,
+#          then resets `interval_seconds` to `60`.
+# Risks:   Medium. Temporarily changes `settings.interval_seconds` to `15` (higher
+#          check write rate for ~1.5m) and resets it to `60` on exit (overwriting
+#          any custom interval you configured).
 set -euo pipefail
 export MSYS_NO_PATHCONV=1
 

@@ -57,7 +57,7 @@ docker compose down -v && docker compose up --build -d
 
 - **TLS / HTTPS Required for Admin:** **Admin (`/admin.html` and `/api/admin/*`) must NOT be served over plain HTTP in production.** Place `dashboard-api` behind a TLS-terminating reverse proxy (e.g., Caddy, Nginx, or Traefik) and restrict port `3000`/`8080` so `ADMIN_PASSWORD` and Bearer JWT tokens are never transmitted unencrypted.
 - **Poller Placement:** Run `poller` on a network independent of your monitored servers so a shared network outage cannot blind both the monitored targets and the monitor.
-- **Time Zones:** All daily downtime buckets in `/api/status/daily` and the 30-day UI grid use **UTC** calendar days.
+- **Time Zones:** All daily downtime buckets in `/api/status/daily` and the 30-day UI grid use **IST (`Asia/Kolkata`)** calendar days.
 - **Rate Limiting:** `POST /api/admin/login` is strictly rate-limited (5 requests per minute per IP); public routes have a generous default limit (120 requests per minute).
 - **Failure Threshold:** `/api/status/current` reports a target as down (`ok: false`) only when its last `failure_threshold` checks all failed; raw `checks` rows are always stored unmodified.
 

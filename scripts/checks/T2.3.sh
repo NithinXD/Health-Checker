@@ -1,4 +1,11 @@
 #!/usr/bin/env bash
+# Purpose: Rebuilds/starts all 6 services; compares `GET /api/status/daily`
+#          against direct Postgres `Asia/Kolkata` (IST) counts for target IDs
+#          1..3; inserts 364-day and 366-day synthetic checks to verify `days=9999`
+#          caps at `365`, then deletes the synthetic rows on exit.
+# Risks:   Low-Medium. Rebuilds `dashboard-api` if changed and temporarily writes
+#          two synthetic rows into `checks` for `target_id=1` (cleaned up on
+#          exit). Assumes `target_id` 1, 2, and 3 exist and are enabled.
 set -euo pipefail
 export MSYS_NO_PATHCONV=1
 
@@ -23,23 +30,23 @@ for i in $(seq 1 20); do
   sleep 1
 done
 
-# Wait until at least one check exists today
+# Wait until at least one check exists today (IST)
 for i in $(seq 1 20); do
-  cnt="$(docker compose exec -T db psql -U uptime -d uptime -tAc "SELECT count(*) FROM checks WHERE date(checked_at AT TIME ZONE 'UTC') = (now() AT TIME ZONE 'UTC')::date;")"
+  cnt="$(docker compose exec -T db psql -U uptime -d uptime -tAc "SELECT count(*) FROM checks WHERE date(checked_at AT TIME ZONE 'Asia/Kolkata') = (now() AT TIME ZONE 'Asia/Kolkata')::date;")"
   if [[ "$cnt" -ge 3 ]]; then
     break
   fi
   sleep 3
 done
 
-today_utc="$(docker compose exec -T db psql -U uptime -d uptime -tAc "SELECT to_char((now() AT TIME ZONE 'UTC')::date, 'YYYY-MM-DD');")"
+today_ist="$(docker compose exec -T db psql -U uptime -d uptime -tAc "SELECT to_char((now() AT TIME ZONE 'Asia/Kolkata')::date, 'YYYY-MM-DD');")"
 daily_json="$(curl -sf http://localhost:8080/api/status/daily)"
-echo "Today UTC: $today_utc"
+echo "Today IST: $today_ist"
 echo "Daily response (default): $daily_json"
 
 for id in 1 2 3; do
   name="$(docker compose exec -T db psql -U uptime -d uptime -tAc "SELECT name FROM targets WHERE id=${id};")"
-  db_counts="$(docker compose exec -T db psql -U uptime -d uptime -tAc "SELECT count(*), count(*) FILTER (WHERE NOT ok) FROM checks WHERE target_id=${id} AND date(checked_at AT TIME ZONE 'UTC')=(now() AT TIME ZONE 'UTC')::date;")"
+  db_counts="$(docker compose exec -T db psql -U uptime -d uptime -tAc "SELECT count(*), count(*) FILTER (WHERE NOT ok) FROM checks WHERE target_id=${id} AND date(checked_at AT TIME ZONE 'Asia/Kolkata')=(now() AT TIME ZONE 'Asia/Kolkata')::date;")"
   db_total="${db_counts%%|*}"
   db_failed="${db_counts##*|}"
   echo "DB check target=${name} (${id}): total=${db_total} failed=${db_failed}"
@@ -56,19 +63,19 @@ for id in 1 2 3; do
     if (row.total !== dbTotal || row.failed !== dbFailed) {
       throw new Error(`mismatch for ${name}: api=${JSON.stringify(row)} db=${dbTotal}/${dbFailed}`);
     }
-  ' "$daily_json" "$name" "$today_utc" "$db_total" "$db_failed"
+  ' "$daily_json" "$name" "$today_ist" "$db_total" "$db_failed"
 done
 
 # Verify days=9999 is capped at 365 (both metadata and SQL window)
 docker compose exec -T db psql -U uptime -d uptime -c "
   INSERT INTO checks (target_id, checked_at, ok, http_status, latency_ms, error)
   VALUES
-    (1, ((now() AT TIME ZONE 'UTC')::date - INTERVAL '364 days') AT TIME ZONE 'UTC' + INTERVAL '1 hour', true, 200, 10, 't2_3_cap_test'),
-    (1, ((now() AT TIME ZONE 'UTC')::date - INTERVAL '366 days') AT TIME ZONE 'UTC' + INTERVAL '1 hour', true, 200, 10, 't2_3_cap_test');
+    (1, ((now() AT TIME ZONE 'Asia/Kolkata')::date - INTERVAL '364 days') AT TIME ZONE 'Asia/Kolkata' + INTERVAL '1 hour', true, 200, 10, 't2_3_cap_test'),
+    (1, ((now() AT TIME ZONE 'Asia/Kolkata')::date - INTERVAL '366 days') AT TIME ZONE 'Asia/Kolkata' + INTERVAL '1 hour', true, 200, 10, 't2_3_cap_test');
 " >/dev/null
 
-day_364="$(docker compose exec -T db psql -U uptime -d uptime -tAc "SELECT to_char(((now() AT TIME ZONE 'UTC')::date - INTERVAL '364 days')::date, 'YYYY-MM-DD');")"
-day_366="$(docker compose exec -T db psql -U uptime -d uptime -tAc "SELECT to_char(((now() AT TIME ZONE 'UTC')::date - INTERVAL '366 days')::date, 'YYYY-MM-DD');")"
+day_364="$(docker compose exec -T db psql -U uptime -d uptime -tAc "SELECT to_char(((now() AT TIME ZONE 'Asia/Kolkata')::date - INTERVAL '364 days')::date, 'YYYY-MM-DD');")"
+day_366="$(docker compose exec -T db psql -U uptime -d uptime -tAc "SELECT to_char(((now() AT TIME ZONE 'Asia/Kolkata')::date - INTERVAL '366 days')::date, 'YYYY-MM-DD');")"
 capped_json="$(curl -sf 'http://localhost:8080/api/status/daily?days=9999')"
 
 node -e '

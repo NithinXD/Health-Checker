@@ -1,0 +1,78 @@
+# Isolated deployment Compose file: separates the monitoring stack from
+# monitored servers (no dummy server1..server3 containers) and isolates networks:
+#   - db_internal (internal: true): private DB link only for db, dashboard-api, poller
+#   - api_public: dashboard-api ingress only (loopback-bound for TLS reverse proxy)
+#   - poller_egress: poller outbound network only (reaches external/real targets)
+#
+# Usage (all 3 monitoring services on this host, monitoring external servers):
+#   docker compose -f docker-compose.isolated.yml up --build -d
+#
+# Usage (poller alone on an independent host/network with remote Postgres):
+#   POLLER_DATABASE_URL=postgres://user:pass@db-host:5432/uptime?sslmode=require \
+#     docker compose -f docker-compose.isolated.yml up --build -d --no-deps poller
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: uptime-db
+    restart: always
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-uptime}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-uptime}
+    volumes:
+      - pgdata_isolated:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    networks:
+      - db_internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-uptime} -d ${POSTGRES_DB:-uptime}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  poller:
+    build: ./poller
+    container_name: uptime-poller
+    restart: always
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: ${POLLER_DATABASE_URL:-postgres://${POSTGRES_USER:-uptime}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@db:5432/${POSTGRES_DB:-uptime}}
+    networks:
+      - db_internal
+      - poller_egress
+
+  dashboard-api:
+    build: ./api
+    container_name: uptime-dashboard-api
+    restart: always
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${API_BIND_ADDR:-127.0.0.1}:8080:3000"
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-uptime}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@db:5432/${POSTGRES_DB:-uptime}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD must be set in .env}
+    networks:
+      - db_internal
+      - api_public
+
+networks:
+  db_internal:
+    internal: true
+  poller_egress:
+  api_public:
+
+volumes:
+  pgdata_isolated:

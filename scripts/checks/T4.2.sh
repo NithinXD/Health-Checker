@@ -1,4 +1,10 @@
 #!/usr/bin/env bash
+# Purpose: Loads `.env`, rebuilds/starts all 6 services, verifies unauth `401`,
+#          `400` validation on invalid settings payloads, `PUT {"interval_seconds":30}`
+#          updating poller cadence to ~30s within ~2m without restart, then resets `60`.
+# Risks:   Medium. Temporarily doubles check frequency (`interval_seconds=30`) for
+#          ~2 minutes and resets `interval_seconds` to `60` on exit (overwriting
+#          any custom interval). Uses 1 attempt from the `5/min` login rate limit.
 set -euo pipefail
 
 if [[ -f .env ]]; then set -a; source .env; set +a; fi

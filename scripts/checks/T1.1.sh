@@ -1,4 +1,10 @@
 #!/usr/bin/env bash
+# Purpose: Rebuilds/starts `db`, `server1`..`server3`, and `poller` from a clean
+#          volume and waits up to ~130s to confirm >= 2 `ok=true` check rows
+#          with non-null `latency_ms` are written per seeded target.
+# Risks:   HIGH (DESTRUCTIVE). Runs `docker compose down -v`, wiping all data in
+#          `pgdata` and stopping `dashboard-api` without restarting it. Takes
+#          ~1-2 minutes and fails if any target is unhealthy during startup.
 set -euo pipefail
 export MSYS_NO_PATHCONV=1
 

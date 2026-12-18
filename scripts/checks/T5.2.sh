@@ -1,4 +1,10 @@
 #!/usr/bin/env bash
+# Purpose: Loads `.env`, rebuilds/starts all 6 services, sets `failure_threshold=3`,
+#          stops `server2` and verifies `/api/status/current` remains `ok: true` for
+#          1 & 2 failures before flipping to `ok: false` at 3, then restores `server2` & `1`.
+# Risks:   Medium. Stops `server2` for ~3 minutes (recording real `ok=false` rows in
+#          `checks`), temporarily sets `failure_threshold=3` and resets it to `1`
+#          on exit (overwriting custom thresholds). Uses 1 login rate-limit slot.
 set -euo pipefail
 
 if [[ -f .env ]]; then set -a; source .env; set +a; fi

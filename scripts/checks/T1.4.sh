@@ -1,4 +1,12 @@
 #!/usr/bin/env bash
+# Purpose: Rebuilds/starts `db`, `server1`..`server3`, and `poller`; inserts
+#          synthetic 200-day-old and 89-day-old rows on `target_id=1`; restarts
+#          `poller` to trigger startup retention cleanup; verifies the 200-day row
+#          is purged while the 89-day row and recent checks remain, then cleans up.
+# Risks:   Medium. Restarts `poller`, which executes real retention deletion
+#          against `checks` (any real rows older than `retention_days` will be
+#          permanently purged). Assumes `target_id=1` exists; leaves the synthetic
+#          `retention_keep_test` row behind if aborted before line 52.
 set -euo pipefail
 export MSYS_NO_PATHCONV=1
 

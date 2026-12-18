@@ -115,7 +115,36 @@
       height: 24px;
       border-radius: 4px;
       display: block;
-      cursor: default;
+      cursor: pointer;
+      transition: transform 0.1s ease, box-shadow 0.1s ease;
+    }
+    .day-square:hover,
+    .day-square:focus-visible {
+      outline: none;
+      transform: scale(1.08);
+      box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px #0f172a;
+      position: relative;
+      z-index: 2;
+    }
+    .grid-tooltip {
+      position: fixed;
+      z-index: 100;
+      pointer-events: none;
+      background: #090d16;
+      color: #f8fafc;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 7px 11px;
+      font-size: 0.8125rem;
+      font-weight: 500;
+      line-height: 1.3;
+      white-space: nowrap;
+      box-shadow: 0 10px 25px -5px rgb(0 0 0 / 0.35);
+      opacity: 0;
+      transition: opacity 0.1s ease;
+    }
+    .grid-tooltip.visible {
+      opacity: 1;
     }
     .legend-swatch {
       width: 12px;
@@ -164,7 +193,7 @@
     </header>
 
     <div class="subbar">
-      <span>Daily buckets are UTC (30-day history, auto-refreshes every 60s).</span>
+      <span>Daily buckets are IST (30-day history, auto-refreshes every 60s).</span>
       <div class="legend">
         <span class="legend-item"><span class="legend-swatch sq-grey"></span> No data</span>
         <span class="legend-item"><span class="legend-swatch sq-green"></span> 0 failed</span>
@@ -177,15 +206,56 @@
     <div id="error-box" class="error-msg" hidden></div>
     <section id="targets" class="targets" aria-live="polite"></section>
   </main>
+  <div id="grid-tooltip" class="grid-tooltip" role="tooltip" hidden></div>
 
   <script>
     const STALE_THRESHOLD_MS = 3 * 60 * 1000;
+    const IST_OFFSET_MS = 330 * 60 * 1000;
     const targetsEl = document.getElementById('targets');
     const lastRefreshEl = document.getElementById('last-refresh');
     const staleWarningEl = document.getElementById('stale-warning');
     const errorBoxEl = document.getElementById('error-box');
+    const tooltipEl = document.getElementById('grid-tooltip');
     let lastPollerCycle = null;
     let hasLoaded = false;
+
+    function formatIstTimestamp(isoOrDate) {
+      const dt = isoOrDate instanceof Date ? isoOrDate : new Date(isoOrDate);
+      if (Number.isNaN(dt.getTime())) return String(isoOrDate);
+      const ist = new Date(dt.getTime() + IST_OFFSET_MS);
+      return `${ist.toISOString().slice(0, 19).replace('T', ' ')} IST`;
+    }
+
+    function showTooltip(sq) {
+      const tip = sq.dataset.tooltip;
+      if (!tip) return;
+      tooltipEl.textContent = tip;
+      tooltipEl.hidden = false;
+      tooltipEl.classList.add('visible');
+
+      const sqRect = sq.getBoundingClientRect();
+      const tipRect = tooltipEl.getBoundingClientRect();
+      const pad = 12;
+
+      let left = sqRect.left + sqRect.width / 2 - tipRect.width / 2;
+      left = Math.max(pad, Math.min(window.innerWidth - tipRect.width - pad, left));
+
+      let top = sqRect.top - tipRect.height - 10;
+      if (top < pad) {
+        top = sqRect.bottom + 10;
+      }
+
+      tooltipEl.style.left = `${Math.round(left)}px`;
+      tooltipEl.style.top = `${Math.round(top)}px`;
+    }
+
+    function hideTooltip() {
+      tooltipEl.classList.remove('visible');
+      tooltipEl.hidden = true;
+    }
+
+    window.addEventListener('scroll', hideTooltip, { passive: true });
+    window.addEventListener('resize', hideTooltip);
 
     function updateStaleBanner(pollerLastCycle) {
       if (!hasLoaded) return;
@@ -206,7 +276,7 @@
       if (ageMs > STALE_THRESHOLD_MS) {
         const ageMinutes = Math.floor(ageMs / 60000);
         staleWarningEl.textContent =
-          `Warning: Poller heartbeat is stale (${ageMinutes}m old; last cycle ${pollerLastCycle}). Status data may be outdated.`;
+          `Warning: Poller heartbeat is stale (${ageMinutes}m old; last cycle ${formatIstTimestamp(pollerLastCycle)}). Status data may be outdated.`;
         staleWarningEl.hidden = false;
       } else {
         staleWarningEl.hidden = true;
@@ -225,16 +295,16 @@
       return 'Unknown';
     }
 
-    function buildUtcDays(count) {
+    function buildIstDays(count) {
       const days = [];
-      const now = new Date();
-      const todayUtc = Date.UTC(
-        now.getUTCFullYear(),
-        now.getUTCMonth(),
-        now.getUTCDate(),
+      const istNow = new Date(Date.now() + IST_OFFSET_MS);
+      const todayIst = Date.UTC(
+        istNow.getUTCFullYear(),
+        istNow.getUTCMonth(),
+        istNow.getUTCDate(),
       );
       for (let offset = count - 1; offset >= 0; offset -= 1) {
-        const dt = new Date(todayUtc - offset * 86400000);
+        const dt = new Date(todayIst - offset * 86400000);
         days.push(dt.toISOString().slice(0, 10));
       }
       return days;
@@ -254,13 +324,15 @@
 
     function buildTooltip(day, entry, intervalSeconds) {
       if (!entry || entry.total === 0) {
-        return `${day} UTC: no data (0 checks)`;
+        return `${day} IST · no data · 0 checks`;
       }
       const minsText = formatMinutesDown(entry.failed, intervalSeconds);
-      return `${day} UTC: ${minsText} min down (${entry.failed} failed / ${entry.total} checks)`;
+      const checksLabel = entry.total === 1 ? 'check' : 'checks';
+      return `${day} IST · ${minsText} min down · ${entry.total} ${checksLabel} (${entry.failed} failed)`;
     }
 
     function renderTargets(targets, dailyRows, intervalSeconds) {
+      hideTooltip();
       targetsEl.textContent = '';
       if (!targets || targets.length === 0) {
         const empty = document.createElement('p');
@@ -270,7 +342,7 @@
         return;
       }
 
-      const days = buildUtcDays(30);
+      const days = buildIstDays(30);
       const byTargetDay = new Map();
       for (const row of dailyRows || []) {
         byTargetDay.set(`${row.name}|${row.day}`, row);
@@ -315,17 +387,22 @@
           sq.className = `day-square ${squareColorClass(entry)}`;
           sq.dataset.day = day;
           const tip = buildTooltip(day, entry, intervalSeconds);
-          sq.title = tip;
+          sq.dataset.tooltip = tip;
+          sq.tabIndex = 0;
           sq.setAttribute('aria-label', tip);
+          sq.addEventListener('mouseenter', () => showTooltip(sq));
+          sq.addEventListener('mouseleave', hideTooltip);
+          sq.addEventListener('focus', () => showTooltip(sq));
+          sq.addEventListener('blur', hideTooltip);
           grid.appendChild(sq);
         }
 
         const axis = document.createElement('div');
         axis.className = 'axis-labels';
         const startLabel = document.createElement('span');
-        startLabel.textContent = `${days[0]} UTC`;
+        startLabel.textContent = `${days[0]} IST`;
         const endLabel = document.createElement('span');
-        endLabel.textContent = `${days[days.length - 1]} UTC (today)`;
+        endLabel.textContent = `${days[days.length - 1]} IST (today)`;
         axis.appendChild(startLabel);
         axis.appendChild(endLabel);
 
@@ -359,7 +436,7 @@
           dailyData.rows,
           dailyData.interval_seconds || 60,
         );
-        lastRefreshEl.textContent = `Updated ${new Date().toISOString()}`;
+        lastRefreshEl.textContent = `Updated ${formatIstTimestamp(new Date())}`;
       } catch (err) {
         errorBoxEl.textContent = `Failed to load status: ${err.message}`;
         errorBoxEl.hidden = false;
