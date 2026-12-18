@@ -48,5 +48,19 @@ services:
     environment:
       DATABASE_URL: postgres://uptime:uptime@db:5432/uptime
 
+  dashboard-api:
+    build: ./api
+    container_name: dashboard-api
+    restart: always
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8080:3000"
+    environment:
+      DATABASE_URL: postgres://uptime:uptime@db:5432/uptime
+      JWT_SECRET: ${JWT_SECRET:-dev-jwt-secret-change-in-prod}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin}
+
 volumes:
   pgdata:
