@@ -135,6 +135,26 @@ app.get('/api/status/daily', async (req) => {
   };
 });
 
+const EDITABLE_SETTINGS_KEYS = [
+  'interval_seconds',
+  'timeout_ms',
+  'retention_days',
+  'failure_threshold',
+];
+const EDITABLE_SETTINGS_SET = new Set(EDITABLE_SETTINGS_KEYS);
+
+async function loadEditableSettings() {
+  const { rows } = await pool.query(
+    'SELECT key, value FROM settings WHERE key = ANY($1::text[])',
+    [EDITABLE_SETTINGS_KEYS],
+  );
+  const out = {};
+  for (const row of rows) {
+    out[row.key] = Number(row.value);
+  }
+  return out;
+}
+
 app.post('/api/admin/login', async (req, reply) => {
   const password = req.body?.password;
   if (!passwordsMatch(password, process.env.ADMIN_PASSWORD)) {
@@ -146,6 +166,46 @@ app.post('/api/admin/login', async (req, reply) => {
 
 app.get('/api/admin/session', { preHandler: [adminOnly] }, async (req) => {
   return { ok: true, role: req.user.role };
+});
+
+app.get('/api/admin/settings', { preHandler: [adminOnly] }, async () => {
+  return loadEditableSettings();
+});
+
+app.put('/api/admin/settings', { preHandler: [adminOnly] }, async (req, reply) => {
+  const body = req.body;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return reply.code(400).send({ error: 'Request body must be an object' });
+  }
+
+  const entries = Object.entries(body);
+  if (entries.length === 0) {
+    return reply.code(400).send({ error: 'At least one setting key is required' });
+  }
+
+  for (const [key, val] of entries) {
+    if (!EDITABLE_SETTINGS_SET.has(key)) {
+      return reply.code(400).send({ error: `Unknown setting key: ${key}` });
+    }
+    if (typeof val !== 'number' || !Number.isInteger(val) || val < 1) {
+      return reply
+        .code(400)
+        .send({ error: `Setting ${key} must be an integer >= 1` });
+    }
+  }
+
+  const keys = entries.map(([k]) => k);
+  const values = entries.map(([, v]) => JSON.stringify(v));
+
+  await pool.query(
+    `INSERT INTO settings (key, value)
+     SELECT k, v::jsonb FROM unnest($1::text[], $2::text[]) AS t(k, v)
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+    [keys, values],
+  );
+
+  const settings = await loadEditableSettings();
+  return { ok: true, ...settings };
 });
 
 async function shutdown(signal) {
