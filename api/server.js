@@ -1,4 +1,6 @@
+import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
+import fastifyStatic from '@fastify/static';
 import pg from 'pg';
 
 const { Pool } = pg;
@@ -13,6 +15,11 @@ const pool = new Pool({
 });
 
 const app = Fastify({ logger: true });
+
+await app.register(fastifyStatic, {
+  root: fileURLToPath(new URL('./web', import.meta.url)),
+  prefix: '/',
+});
 
 app.get('/health', async () => {
   return { status: 'ok' };

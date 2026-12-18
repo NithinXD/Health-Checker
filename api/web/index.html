@@ -2,9 +2,184 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Uptime Monitor</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --green: #16a34a;
+      --red: #dc2626;
+      --grey: #94a3b8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    main {
+      max-width: 920px;
+      margin: 32px auto;
+      padding: 0 16px;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 20px;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    h1 {
+      margin: 0;
+      font-size: 1.5rem;
+    }
+    .meta {
+      color: var(--muted);
+      font-size: 0.875rem;
+    }
+    .targets {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .target-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px 20px;
+    }
+    .target-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .target-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 600;
+      font-size: 1.05rem;
+    }
+    .dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 9999px;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+    .dot-green { background: var(--green); }
+    .dot-red { background: var(--red); }
+    .dot-grey { background: var(--grey); }
+    .target-stats {
+      color: var(--muted);
+      font-size: 0.875rem;
+    }
+    .error-msg {
+      color: var(--red);
+      padding: 12px;
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      border-radius: 8px;
+      margin-bottom: 16px;
+    }
+  </style>
 </head>
 <body>
-  <!-- Public status dashboard implemented in T3.1 -->
+  <main>
+    <header>
+      <h1>Uptime Monitor</h1>
+      <div class="meta" id="last-refresh">Loading...</div>
+    </header>
+
+    <div id="error-box" class="error-msg" hidden></div>
+    <section id="targets" class="targets" aria-live="polite"></section>
+  </main>
+
+  <script>
+    const targetsEl = document.getElementById('targets');
+    const lastRefreshEl = document.getElementById('last-refresh');
+    const errorBoxEl = document.getElementById('error-box');
+
+    function statusClass(ok) {
+      if (ok === true) return 'dot-green';
+      if (ok === false) return 'dot-red';
+      return 'dot-grey';
+    }
+
+    function statusLabel(ok) {
+      if (ok === true) return 'Up';
+      if (ok === false) return 'Down';
+      return 'Unknown';
+    }
+
+    function renderTargets(targets) {
+      targetsEl.textContent = '';
+      if (!targets || targets.length === 0) {
+        const empty = document.createElement('p');
+        empty.className = 'meta';
+        empty.textContent = 'No enabled targets configured.';
+        targetsEl.appendChild(empty);
+        return;
+      }
+
+      for (const target of targets) {
+        const card = document.createElement('article');
+        card.className = 'target-card';
+        card.dataset.targetName = target.name;
+
+        const header = document.createElement('div');
+        header.className = 'target-header';
+
+        const title = document.createElement('div');
+        title.className = 'target-title';
+
+        const dot = document.createElement('span');
+        dot.className = `dot ${statusClass(target.ok)}`;
+        dot.setAttribute('aria-label', statusLabel(target.ok));
+
+        const name = document.createElement('span');
+        name.textContent = target.name;
+
+        title.appendChild(dot);
+        title.appendChild(name);
+
+        const stats = document.createElement('div');
+        stats.className = 'target-stats';
+        const latencyText =
+          typeof target.latency_ms === 'number' ? ` · ${target.latency_ms} ms` : '';
+        stats.textContent = `${statusLabel(target.ok)}${latencyText}`;
+
+        header.appendChild(title);
+        header.appendChild(stats);
+        card.appendChild(header);
+        targetsEl.appendChild(card);
+      }
+    }
+
+    async function refresh() {
+      try {
+        const res = await fetch('/api/status/current', { cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        errorBoxEl.hidden = true;
+        renderTargets(data.targets);
+        lastRefreshEl.textContent = `Updated ${new Date().toISOString()}`;
+      } catch (err) {
+        errorBoxEl.textContent = `Failed to load status: ${err.message}`;
+        errorBoxEl.hidden = false;
+      }
+    }
+
+    refresh();
+    setInterval(refresh, 60000);
+  </script>
 </body>
 </html>
