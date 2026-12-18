@@ -1,5 +1,7 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
+import fastifyJwt from '@fastify/jwt';
 import fastifyStatic from '@fastify/static';
 import pg from 'pg';
 
@@ -7,6 +9,12 @@ const { Pool } = pg;
 
 if (!process.env.DATABASE_URL) {
   throw new Error('DATABASE_URL environment variable is required');
+}
+if (!process.env.JWT_SECRET) {
+  throw new Error('JWT_SECRET environment variable is required');
+}
+if (!process.env.ADMIN_PASSWORD) {
+  throw new Error('ADMIN_PASSWORD environment variable is required');
 }
 
 const pool = new Pool({
@@ -16,10 +24,35 @@ const pool = new Pool({
 
 const app = Fastify({ logger: true });
 
+await app.register(fastifyJwt, {
+  secret: process.env.JWT_SECRET,
+  sign: { expiresIn: '8h' },
+});
+
 await app.register(fastifyStatic, {
   root: fileURLToPath(new URL('./web', import.meta.url)),
   prefix: '/',
 });
+
+function sha256(value) {
+  return createHash('sha256').update(value, 'utf8').digest();
+}
+
+function passwordsMatch(candidate, expected) {
+  if (typeof candidate !== 'string' || candidate.length === 0) return false;
+  return timingSafeEqual(sha256(candidate), sha256(expected));
+}
+
+async function adminOnly(req, reply) {
+  try {
+    await req.jwtVerify();
+    if (req.user?.role !== 'admin') {
+      return reply.code(401).send({ error: 'Unauthorized' });
+    }
+  } catch {
+    return reply.code(401).send({ error: 'Unauthorized' });
+  }
+}
 
 app.get('/health', async () => {
   return { status: 'ok' };
@@ -100,6 +133,19 @@ app.get('/api/status/daily', async (req) => {
     interval_seconds: intervalSeconds,
     rows: dailyRes.rows,
   };
+});
+
+app.post('/api/admin/login', async (req, reply) => {
+  const password = req.body?.password;
+  if (!passwordsMatch(password, process.env.ADMIN_PASSWORD)) {
+    return reply.code(401).send({ error: 'Invalid password' });
+  }
+  const token = app.jwt.sign({ role: 'admin' }, { expiresIn: '8h' });
+  return { token };
+});
+
+app.get('/api/admin/session', { preHandler: [adminOnly] }, async (req) => {
+  return { ok: true, role: req.user.role };
 });
 
 async function shutdown(signal) {
