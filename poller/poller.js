@@ -1,3 +1,4 @@
+import { pathToFileURL } from 'node:url';
 import pg from 'pg';
 
 const { Pool } = pg;
@@ -5,19 +6,30 @@ const { Pool } = pg;
 const DEFAULT_INTERVAL_SECONDS = 60;
 const DEFAULT_TIMEOUT_MS = 5000;
 
-if (!process.env.DATABASE_URL) {
-  throw new Error('DATABASE_URL environment variable is required');
-}
+let pool = null;
 
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-  max: 5,
-});
+function getPool() {
+  if (!pool) {
+    if (!process.env.DATABASE_URL) {
+      throw new Error('DATABASE_URL environment variable is required');
+    }
+    pool = new Pool({
+      connectionString: process.env.DATABASE_URL,
+      max: 5,
+    });
+  }
+  return pool;
+}
 
 function extractErrorName(err) {
   if (!err) return 'Error';
-  if (err.cause && typeof err.cause === 'object' && err.cause.code) {
-    return String(err.cause.code);
+  const cause = err.cause;
+  if (cause && typeof cause === 'object') {
+    if (cause.code) return String(cause.code);
+    if (Array.isArray(cause.errors) && cause.errors[0]?.code) {
+      return String(cause.errors[0].code);
+    }
+    if (cause.name && cause.name !== 'Error') return String(cause.name);
   }
   return err.name || 'Error';
 }
@@ -29,7 +41,7 @@ export async function checkOne(target, timeoutMs) {
       method: 'GET',
       signal: AbortSignal.timeout(timeoutMs),
     });
-    await res.body?.cancel();
+    await res.body?.cancel().catch(() => {});
     const latencyMs = Math.round(performance.now() - start);
     const ok = res.status === 200;
     return {
@@ -61,7 +73,7 @@ async function insertCheckResults(checkedAt, results) {
     return `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6})`;
   });
 
-  await pool.query(
+  await getPool().query(
     `INSERT INTO checks (target_id, checked_at, ok, http_status, latency_ms, error)
      VALUES ${placeholders.join(', ')}`,
     values,
@@ -69,8 +81,9 @@ async function insertCheckResults(checkedAt, results) {
 }
 
 export async function cycle() {
+  const db = getPool();
   const checkedAt = new Date();
-  const { rows: targets } = await pool.query(
+  const { rows: targets } = await db.query(
     'SELECT id, name, health_url FROM targets WHERE enabled = true ORDER BY id',
   );
 
@@ -111,11 +124,17 @@ async function shutdown(signal) {
   stopping = true;
   console.log(`[poller] received ${signal}, shutting down`);
   if (timer) clearTimeout(timer);
-  await pool.end();
+  if (pool) await pool.end();
   process.exit(0);
 }
 
-process.on('SIGINT', () => void shutdown('SIGINT'));
-process.on('SIGTERM', () => void shutdown('SIGTERM'));
+const isMain =
+  Boolean(process.argv[1]) &&
+  import.meta.url === pathToFileURL(process.argv[1]).href;
 
-void runLoop();
+if (isMain) {
+  getPool();
+  process.on('SIGINT', () => void shutdown('SIGINT'));
+  process.on('SIGTERM', () => void shutdown('SIGTERM'));
+  void runLoop();
+}
