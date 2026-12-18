@@ -5,8 +5,11 @@ const { Pool } = pg;
 
 const DEFAULT_INTERVAL_SECONDS = 60;
 const DEFAULT_TIMEOUT_MS = 5000;
+const DEFAULT_RETENTION_DAYS = 90;
+const RETENTION_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 let pool = null;
+let lastRetentionAt = 0;
 
 function getPool() {
   if (!pool) {
@@ -87,7 +90,7 @@ function parsePositiveInt(val, fallback) {
 
 async function loadSettings(db) {
   const { rows } = await db.query(
-    "SELECT key, value FROM settings WHERE key IN ('interval_seconds', 'timeout_ms')",
+    "SELECT key, value FROM settings WHERE key IN ('interval_seconds', 'timeout_ms', 'retention_days')",
   );
   const map = new Map(rows.map((r) => [r.key, r.value]));
   return {
@@ -96,7 +99,26 @@ async function loadSettings(db) {
       DEFAULT_INTERVAL_SECONDS,
     ),
     timeoutMs: parsePositiveInt(map.get('timeout_ms'), DEFAULT_TIMEOUT_MS),
+    retentionDays: parsePositiveInt(
+      map.get('retention_days'),
+      DEFAULT_RETENTION_DAYS,
+    ),
   };
+}
+
+async function runRetentionIfDue(db, retentionDays) {
+  const now = Date.now();
+  if (lastRetentionAt !== 0 && now - lastRetentionAt < RETENTION_INTERVAL_MS) {
+    return;
+  }
+  const res = await db.query(
+    "DELETE FROM checks WHERE checked_at < now() - ($1::int * INTERVAL '1 day')",
+    [retentionDays],
+  );
+  lastRetentionAt = now;
+  console.log(
+    `[poller] retention cleanup deleted=${res.rowCount} retention_days=${retentionDays}`,
+  );
 }
 
 async function upsertLastCycleAt(db) {
@@ -112,7 +134,8 @@ async function upsertLastCycleAt(db) {
 
 export async function cycle() {
   const db = getPool();
-  const { intervalSeconds, timeoutMs } = await loadSettings(db);
+  const { intervalSeconds, timeoutMs, retentionDays } = await loadSettings(db);
+  await runRetentionIfDue(db, retentionDays);
   const checkedAt = new Date();
   const { rows: targets } = await db.query(
     'SELECT id, name, health_url FROM targets WHERE enabled = true ORDER BY id',
