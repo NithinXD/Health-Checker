@@ -80,19 +80,51 @@ async function insertCheckResults(checkedAt, results) {
   );
 }
 
+function parsePositiveInt(val, fallback) {
+  const n = Number(val);
+  return Number.isInteger(n) && n >= 1 ? n : fallback;
+}
+
+async function loadSettings(db) {
+  const { rows } = await db.query(
+    "SELECT key, value FROM settings WHERE key IN ('interval_seconds', 'timeout_ms')",
+  );
+  const map = new Map(rows.map((r) => [r.key, r.value]));
+  return {
+    intervalSeconds: parsePositiveInt(
+      map.get('interval_seconds'),
+      DEFAULT_INTERVAL_SECONDS,
+    ),
+    timeoutMs: parsePositiveInt(map.get('timeout_ms'), DEFAULT_TIMEOUT_MS),
+  };
+}
+
+async function upsertLastCycleAt(db) {
+  const iso = new Date().toISOString();
+  await db.query(
+    `INSERT INTO settings (key, value)
+     VALUES ('last_cycle_at', $1::jsonb)
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+    [JSON.stringify(iso)],
+  );
+  return iso;
+}
+
 export async function cycle() {
   const db = getPool();
+  const { intervalSeconds, timeoutMs } = await loadSettings(db);
   const checkedAt = new Date();
   const { rows: targets } = await db.query(
     'SELECT id, name, health_url FROM targets WHERE enabled = true ORDER BY id',
   );
 
   const results = await Promise.all(
-    targets.map((target) => checkOne(target, DEFAULT_TIMEOUT_MS)),
+    targets.map((target) => checkOne(target, timeoutMs)),
   );
 
   await insertCheckResults(checkedAt, results);
-  return { intervalSeconds: DEFAULT_INTERVAL_SECONDS, count: results.length };
+  const lastCycleAt = await upsertLastCycleAt(db);
+  return { intervalSeconds, count: results.length, lastCycleAt };
 }
 
 let timer = null;
