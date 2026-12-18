@@ -1,5 +1,68 @@
 # Uptime Monitor
 
-Small uptime monitor backed by Postgres 16, Node 20 (Fastify), a background poller, and a static HTML/JS dashboard.
+Lightweight uptime monitor built with Postgres 16, Node 20 (Fastify), a standalone poller container, vanilla HTML/JS pages, and Docker Compose.
 
-Full setup, testing, and deployment documentation will be added in T5.3.
+## Quick Start (Local Development)
+
+1. Copy `.env.example` to `.env` and fill in real values for `POSTGRES_PASSWORD`, `JWT_SECRET`, and `ADMIN_PASSWORD`:
+
+   ```bash
+   cp .env.example .env
+   ```
+
+2. Build and start the stack:
+
+   ```bash
+   docker compose up --build -d
+   ```
+
+3. Open the web UI:
+   - Public dashboard: `http://localhost:8080/`
+   - Admin console: `http://localhost:8080/admin.html`
+
+## Architecture
+
+- `db` (`postgres:16-alpine`): Stores `targets`, `checks`, and `settings` (initialized by `db/init.sql`).
+- `poller` (`poller/poller.js`): Polls all `enabled = true` targets in parallel every `interval_seconds`, records every check row (pass, fail, or timeout), updates `settings.last_cycle_at`, and purges rows older than `retention_days` on startup and once every 24 hours.
+- `dashboard-api` (`api/server.js`): Serves static HTML from `api/web/` plus public status and JWT-protected admin endpoints on port `8080 -> 3000`. It never contacts monitored targets directly.
+- `server1`–`server3`: Dummy `node:20-alpine` `/health` containers for local testing (`restart: "no"`).
+
+## Testing
+
+Each ticket has an executable verification script under `scripts/checks/`:
+
+```bash
+# Run an individual ticket check (Git Bash / bash)
+./scripts/checks/T2.2.sh
+
+# Health check and current status
+curl -s http://localhost:8080/health
+curl -s http://localhost:8080/api/status/current
+```
+
+For a clean-slate run from scratch:
+
+```bash
+docker compose down -v && docker compose up --build -d
+```
+
+## Pointing at Real Servers
+
+1. Start the stack and open `http://localhost:8080/admin.html` (or use `POST /api/admin/login` + `POST /api/admin/targets`).
+2. Add your real service health URLs (must be `http://` or `https://` endpoints returning HTTP `200` when healthy).
+3. **Disable** the dummy `server1`–`server3` targets in the Admin UI rather than deleting them if you wish to preserve history (deleting a target cascades and deletes all of its `checks` rows).
+4. Optionally remove `server1`, `server2`, and `server3` from `docker-compose.yml` once real targets are configured.
+
+## Production & Security Notes
+
+- **TLS / HTTPS Required for Admin:** **Admin (`/admin.html` and `/api/admin/*`) must NOT be served over plain HTTP in production.** Place `dashboard-api` behind a TLS-terminating reverse proxy (e.g., Caddy, Nginx, or Traefik) and restrict port `3000`/`8080` so `ADMIN_PASSWORD` and Bearer JWT tokens are never transmitted unencrypted.
+- **Poller Placement:** Run `poller` on a network independent of your monitored servers so a shared network outage cannot blind both the monitored targets and the monitor.
+- **Time Zones:** All daily downtime buckets in `/api/status/daily` and the 30-day UI grid use **UTC** calendar days.
+- **Rate Limiting:** `POST /api/admin/login` is strictly rate-limited (5 requests per minute per IP); public routes have a generous default limit (120 requests per minute).
+- **Failure Threshold:** `/api/status/current` reports a target as down (`ok: false`) only when its last `failure_threshold` checks all failed; raw `checks` rows are always stored unmodified.
+
+## Open Questions
+
+- Should the headline downtime figure be per server only, or also an overall figure?
+- Are alerts (email or webhook) wanted in a later phase?
+- Will the real servers need authenticated health endpoints?

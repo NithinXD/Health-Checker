@@ -13,14 +13,14 @@ services:
   db:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: uptime
-      POSTGRES_PASSWORD: uptime
-      POSTGRES_DB: uptime
+      POSTGRES_USER: ${POSTGRES_USER:-uptime}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-uptime}
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U uptime -d uptime"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-uptime} -d ${POSTGRES_DB:-uptime}"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -46,7 +46,7 @@ services:
       db:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgres://uptime:uptime@db:5432/uptime
+      DATABASE_URL: postgres://${POSTGRES_USER:-uptime}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@db:5432/${POSTGRES_DB:-uptime}
 
   dashboard-api:
     build: ./api
@@ -58,9 +58,9 @@ services:
     ports:
       - "8080:3000"
     environment:
-      DATABASE_URL: postgres://uptime:uptime@db:5432/uptime
-      JWT_SECRET: ${JWT_SECRET:-dev-jwt-secret-change-in-prod}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin}
+      DATABASE_URL: postgres://${POSTGRES_USER:-uptime}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@db:5432/${POSTGRES_DB:-uptime}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD must be set in .env}
 
 volumes:
   pgdata:
