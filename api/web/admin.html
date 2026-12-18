@@ -2,9 +2,580 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Uptime Monitor Admin</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Uptime Monitor — Admin</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --danger: #dc2626;
+      --danger-hover: #b91c1c;
+      --warn-bg: #fef3c7;
+      --warn-border: #f59e0b;
+      --ok-bg: #dcfce7;
+      --ok-text: #166534;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    main {
+      max-width: 960px;
+      margin: 32px auto;
+      padding: 0 16px;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 20px;
+      flex-wrap: wrap;
+    }
+    h1 { margin: 0; font-size: 1.5rem; }
+    h2 { margin: 0 0 12px; font-size: 1.15rem; }
+    .nav {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    a { color: var(--primary); text-decoration: none; font-weight: 500; }
+    a:hover { text-decoration: underline; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px;
+      margin-bottom: 18px;
+    }
+    .muted { color: var(--muted); font-size: 0.875rem; }
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    label {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 0.875rem;
+      font-weight: 500;
+    }
+    input[type="text"],
+    input[type="url"],
+    input[type="number"],
+    input[type="password"] {
+      padding: 8px 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font-size: 0.95rem;
+      width: 100%;
+    }
+    button {
+      padding: 8px 14px;
+      border-radius: 6px;
+      border: 1px solid transparent;
+      font-size: 0.875rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-secondary { background: #fff; color: var(--text); border-color: #cbd5e1; }
+    .btn-secondary:hover { background: #f1f5f9; }
+    .btn-danger { background: var(--danger); color: #fff; }
+    .btn-danger:hover { background: var(--danger-hover); }
+    .banner {
+      padding: 10px 14px;
+      border-radius: 8px;
+      margin-bottom: 14px;
+      font-size: 0.9rem;
+    }
+    .banner-ok { background: var(--ok-bg); color: var(--ok-text); border: 1px solid #86efac; }
+    .banner-err { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 12px;
+      font-size: 0.9rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 10px 8px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+    }
+    th { color: var(--muted); font-weight: 600; font-size: 0.8rem; text-transform: uppercase; }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 9999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+    }
+    .badge-on { background: var(--ok-bg); color: var(--ok-text); }
+    .badge-off { background: #e2e8f0; color: #475569; }
+    .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    .checkbox-row {
+      flex-direction: row;
+      align-items: center;
+      gap: 8px;
+      align-self: end;
+      padding-bottom: 8px;
+    }
+    .checkbox-row input { width: auto; }
+    dialog {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px;
+      max-width: 440px;
+      width: calc(100% - 32px);
+      box-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.1);
+    }
+    dialog::backdrop { background: rgb(15 23 42 / 0.45); }
+    .dialog-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 16px;
+      flex-wrap: wrap;
+    }
+  </style>
 </head>
 <body>
-  <!-- Admin UI implemented in T4.4 -->
+  <main>
+    <header>
+      <h1>Uptime Monitor — Admin</h1>
+      <div class="nav">
+        <a href="/">Public Dashboard</a>
+        <button id="logout-btn" class="btn-secondary" type="button" hidden>Log out</button>
+      </div>
+    </header>
+
+    <div id="status-banner" class="banner" hidden></div>
+
+    <section id="login-section" class="card">
+      <h2>Admin Login</h2>
+      <p class="muted">Enter the admin password. Your session token is stored only in page memory.</p>
+      <form id="login-form">
+        <div class="form-grid" style="max-width: 420px;">
+          <label>
+            Password
+            <input id="login-password" type="password" autocomplete="current-password" required>
+          </label>
+        </div>
+        <button class="btn-primary" type="submit">Log in</button>
+      </form>
+    </section>
+
+    <div id="admin-panel" hidden>
+      <section class="card">
+        <h2>Monitoring Settings</h2>
+        <form id="settings-form">
+          <div class="form-grid">
+            <label>
+              Poll interval (seconds)
+              <input id="setting-interval" name="interval_seconds" type="number" min="1" step="1" required>
+            </label>
+            <label>
+              Request timeout (ms)
+              <input id="setting-timeout" name="timeout_ms" type="number" min="1" step="1" required>
+            </label>
+            <label>
+              Retention (days)
+              <input id="setting-retention" name="retention_days" type="number" min="1" step="1" required>
+            </label>
+            <label>
+              Failure threshold (checks)
+              <input id="setting-threshold" name="failure_threshold" type="number" min="1" step="1" required>
+            </label>
+          </div>
+          <button class="btn-primary" type="submit">Save Settings</button>
+        </form>
+      </section>
+
+      <section class="card">
+        <h2>Add Target</h2>
+        <form id="add-target-form">
+          <div class="form-grid">
+            <label>
+              Name
+              <input id="new-target-name" type="text" placeholder="api-prod" required>
+            </label>
+            <label>
+              Health URL (http/https)
+              <input id="new-target-url" type="url" placeholder="https://example.com/health" required>
+            </label>
+            <label class="checkbox-row">
+              <input id="new-target-enabled" type="checkbox" checked>
+              Enabled
+            </label>
+          </div>
+          <button class="btn-primary" type="submit">Add Target</button>
+        </form>
+      </section>
+
+      <section class="card">
+        <h2>Monitored Targets</h2>
+        <p class="muted">Prefer <strong>Disable</strong> to pause monitoring while keeping check history. Deleting a target permanently deletes all of its history.</p>
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Name</th>
+              <th>Health URL</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="targets-tbody"></tbody>
+        </table>
+      </section>
+    </div>
+  </main>
+
+  <dialog id="delete-dialog">
+    <h3>Delete target permanently?</h3>
+    <p id="delete-dialog-text" class="muted"></p>
+    <div class="dialog-actions">
+      <button id="delete-cancel-btn" class="btn-secondary" type="button">Cancel</button>
+      <button id="delete-disable-btn" class="btn-primary" type="button">Disable Instead</button>
+      <button id="delete-confirm-btn" class="btn-danger" type="button">Delete Permanently</button>
+    </div>
+  </dialog>
+
+  <script>
+    // Token is kept strictly in page memory (not persistent browser storage).
+    let authToken = null;
+    let editingTargetId = null;
+    let pendingDeleteTarget = null;
+
+    const statusBannerEl = document.getElementById('status-banner');
+    const loginSectionEl = document.getElementById('login-section');
+    const adminPanelEl = document.getElementById('admin-panel');
+    const logoutBtnEl = document.getElementById('logout-btn');
+    const loginFormEl = document.getElementById('login-form');
+    const loginPasswordEl = document.getElementById('login-password');
+    const settingsFormEl = document.getElementById('settings-form');
+    const addTargetFormEl = document.getElementById('add-target-form');
+    const targetsTbodyEl = document.getElementById('targets-tbody');
+    const deleteDialogEl = document.getElementById('delete-dialog');
+    const deleteDialogTextEl = document.getElementById('delete-dialog-text');
+    const deleteCancelBtnEl = document.getElementById('delete-cancel-btn');
+    const deleteDisableBtnEl = document.getElementById('delete-disable-btn');
+    const deleteConfirmBtnEl = document.getElementById('delete-confirm-btn');
+
+    function showBanner(msg, isError) {
+      statusBannerEl.textContent = msg;
+      statusBannerEl.className = `banner ${isError ? 'banner-err' : 'banner-ok'}`;
+      statusBannerEl.hidden = false;
+    }
+
+    function clearBanner() {
+      statusBannerEl.hidden = true;
+    }
+
+    function setAuthenticated(authenticated) {
+      loginSectionEl.hidden = authenticated;
+      adminPanelEl.hidden = !authenticated;
+      logoutBtnEl.hidden = !authenticated;
+    }
+
+    async function apiFetch(path, options = {}) {
+      const headers = { ...(options.headers || {}) };
+      if (authToken) {
+        headers.Authorization = `Bearer ${authToken}`;
+      }
+      if (options.body !== undefined) {
+        headers['Content-Type'] = 'application/json';
+      }
+      const res = await fetch(path, {
+        ...options,
+        headers,
+        cache: 'no-store',
+        body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401 && path !== '/api/admin/login') {
+        authToken = null;
+        setAuthenticated(false);
+        showBanner('Session expired or unauthorized. Please log in again.', true);
+        throw new Error('Unauthorized');
+      }
+      if (!res.ok) {
+        throw new Error(data.error || `Request failed (${res.status})`);
+      }
+      return data;
+    }
+
+    async function loadSettings() {
+      const s = await apiFetch('/api/admin/settings');
+      document.getElementById('setting-interval').value = s.interval_seconds ?? 60;
+      document.getElementById('setting-timeout').value = s.timeout_ms ?? 5000;
+      document.getElementById('setting-retention').value = s.retention_days ?? 90;
+      document.getElementById('setting-threshold').value = s.failure_threshold ?? 1;
+    }
+
+    function renderTargets(targets) {
+      targetsTbodyEl.textContent = '';
+      if (!targets || targets.length === 0) {
+        const tr = document.createElement('tr');
+        const td = document.createElement('td');
+        td.colSpan = 5;
+        td.className = 'muted';
+        td.textContent = 'No targets configured.';
+        tr.appendChild(td);
+        targetsTbodyEl.appendChild(tr);
+        return;
+      }
+
+      for (const target of targets) {
+        const tr = document.createElement('tr');
+        tr.dataset.targetId = String(target.id);
+
+        const idTd = document.createElement('td');
+        idTd.textContent = String(target.id);
+
+        const nameTd = document.createElement('td');
+        const urlTd = document.createElement('td');
+        const statusTd = document.createElement('td');
+        const actionsTd = document.createElement('td');
+
+        const badge = document.createElement('span');
+        badge.className = `badge ${target.enabled ? 'badge-on' : 'badge-off'}`;
+        badge.textContent = target.enabled ? 'Enabled' : 'Disabled';
+        statusTd.appendChild(badge);
+
+        const actions = document.createElement('div');
+        actions.className = 'actions';
+
+        if (editingTargetId === target.id) {
+          const nameInput = document.createElement('input');
+          nameInput.type = 'text';
+          nameInput.value = target.name;
+          nameInput.setAttribute('aria-label', 'Edit name');
+          nameTd.appendChild(nameInput);
+
+          const urlInput = document.createElement('input');
+          urlInput.type = 'url';
+          urlInput.value = target.health_url;
+          urlInput.setAttribute('aria-label', 'Edit health URL');
+          urlTd.appendChild(urlInput);
+
+          const saveBtn = document.createElement('button');
+          saveBtn.type = 'button';
+          saveBtn.className = 'btn-primary';
+          saveBtn.textContent = 'Save';
+          saveBtn.addEventListener('click', async () => {
+            try {
+              await apiFetch(`/api/admin/targets/${target.id}`, {
+                method: 'PUT',
+                body: {
+                  name: nameInput.value,
+                  health_url: urlInput.value,
+                },
+              });
+              editingTargetId = null;
+              showBanner(`Updated target "${nameInput.value.trim()}".`, false);
+              await loadTargets();
+            } catch (err) {
+              showBanner(err.message, true);
+            }
+          });
+
+          const cancelBtn = document.createElement('button');
+          cancelBtn.type = 'button';
+          cancelBtn.className = 'btn-secondary';
+          cancelBtn.textContent = 'Cancel';
+          cancelBtn.addEventListener('click', () => {
+            editingTargetId = null;
+            loadTargets().catch((err) => showBanner(err.message, true));
+          });
+
+          actions.appendChild(saveBtn);
+          actions.appendChild(cancelBtn);
+        } else {
+          nameTd.textContent = target.name;
+          urlTd.textContent = target.health_url;
+
+          const editBtn = document.createElement('button');
+          editBtn.type = 'button';
+          editBtn.className = 'btn-secondary';
+          editBtn.textContent = 'Edit';
+          editBtn.addEventListener('click', () => {
+            editingTargetId = target.id;
+            renderTargets(targets);
+          });
+
+          const toggleBtn = document.createElement('button');
+          toggleBtn.type = 'button';
+          toggleBtn.className = 'btn-secondary';
+          toggleBtn.textContent = target.enabled ? 'Disable' : 'Enable';
+          toggleBtn.addEventListener('click', async () => {
+            try {
+              await apiFetch(`/api/admin/targets/${target.id}`, {
+                method: 'PUT',
+                body: { enabled: !target.enabled },
+              });
+              showBanner(
+                `${target.enabled ? 'Disabled' : 'Enabled'} target "${target.name}".`,
+                false,
+              );
+              await loadTargets();
+            } catch (err) {
+              showBanner(err.message, true);
+            }
+          });
+
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'btn-danger';
+          delBtn.textContent = 'Delete';
+          delBtn.addEventListener('click', () => {
+            pendingDeleteTarget = target;
+            deleteDialogTextEl.textContent =
+              `Deleting "${target.name}" permanently deletes this target and all of its check history. Prefer disabling it if you want to keep historical uptime data.`;
+            deleteDisableBtnEl.hidden = !target.enabled;
+            deleteDialogEl.showModal();
+          });
+
+          actions.appendChild(editBtn);
+          actions.appendChild(toggleBtn);
+          actions.appendChild(delBtn);
+        }
+
+        actionsTd.appendChild(actions);
+        tr.appendChild(idTd);
+        tr.appendChild(nameTd);
+        tr.appendChild(urlTd);
+        tr.appendChild(statusTd);
+        tr.appendChild(actionsTd);
+        targetsTbodyEl.appendChild(tr);
+      }
+    }
+
+    async function loadTargets() {
+      const data = await apiFetch('/api/admin/targets');
+      renderTargets(data.targets);
+    }
+
+    loginFormEl.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      clearBanner();
+      try {
+        const data = await apiFetch('/api/admin/login', {
+          method: 'POST',
+          body: { password: loginPasswordEl.value },
+        });
+        authToken = data.token;
+        loginPasswordEl.value = '';
+        setAuthenticated(true);
+        await Promise.all([loadSettings(), loadTargets()]);
+      } catch (err) {
+        showBanner(err.message, true);
+      }
+    });
+
+    logoutBtnEl.addEventListener('click', () => {
+      authToken = null;
+      editingTargetId = null;
+      setAuthenticated(false);
+      clearBanner();
+    });
+
+    settingsFormEl.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      clearBanner();
+      try {
+        const payload = {
+          interval_seconds: Number.parseInt(document.getElementById('setting-interval').value, 10),
+          timeout_ms: Number.parseInt(document.getElementById('setting-timeout').value, 10),
+          retention_days: Number.parseInt(document.getElementById('setting-retention').value, 10),
+          failure_threshold: Number.parseInt(document.getElementById('setting-threshold').value, 10),
+        };
+        await apiFetch('/api/admin/settings', {
+          method: 'PUT',
+          body: payload,
+        });
+        showBanner('Settings saved. Poller picks up changes on its next cycle.', false);
+      } catch (err) {
+        showBanner(err.message, true);
+      }
+    });
+
+    addTargetFormEl.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      clearBanner();
+      const nameInput = document.getElementById('new-target-name');
+      const urlInput = document.getElementById('new-target-url');
+      const enabledInput = document.getElementById('new-target-enabled');
+      try {
+        const created = await apiFetch('/api/admin/targets', {
+          method: 'POST',
+          body: {
+            name: nameInput.value,
+            health_url: urlInput.value,
+            enabled: enabledInput.checked,
+          },
+        });
+        nameInput.value = '';
+        urlInput.value = '';
+        enabledInput.checked = true;
+        showBanner(`Added target "${created.name}".`, false);
+        await loadTargets();
+      } catch (err) {
+        showBanner(err.message, true);
+      }
+    });
+
+    deleteCancelBtnEl.addEventListener('click', () => {
+      pendingDeleteTarget = null;
+      deleteDialogEl.close();
+    });
+
+    deleteDisableBtnEl.addEventListener('click', async () => {
+      if (!pendingDeleteTarget) return;
+      const target = pendingDeleteTarget;
+      pendingDeleteTarget = null;
+      deleteDialogEl.close();
+      try {
+        await apiFetch(`/api/admin/targets/${target.id}`, {
+          method: 'PUT',
+          body: { enabled: false },
+        });
+        showBanner(`Disabled target "${target.name}" (history preserved).`, false);
+        await loadTargets();
+      } catch (err) {
+        showBanner(err.message, true);
+      }
+    });
+
+    deleteConfirmBtnEl.addEventListener('click', async () => {
+      if (!pendingDeleteTarget) return;
+      const target = pendingDeleteTarget;
+      pendingDeleteTarget = null;
+      deleteDialogEl.close();
+      try {
+        await apiFetch(`/api/admin/targets/${target.id}`, {
+          method: 'DELETE',
+        });
+        showBanner(`Permanently deleted target "${target.name}".`, false);
+        await loadTargets();
+      } catch (err) {
+        showBanner(err.message, true);
+      }
+    });
+  </script>
 </body>
 </html>
