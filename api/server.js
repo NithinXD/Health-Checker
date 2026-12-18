@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
 import fastifyJwt from '@fastify/jwt';
+import fastifyRateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import pg from 'pg';
 
@@ -23,6 +24,11 @@ const pool = new Pool({
 });
 
 const app = Fastify({ logger: true });
+
+await app.register(fastifyRateLimit, {
+  max: 120,
+  timeWindow: '1 minute',
+});
 
 await app.register(fastifyJwt, {
   secret: process.env.JWT_SECRET,
@@ -155,14 +161,25 @@ async function loadEditableSettings() {
   return out;
 }
 
-app.post('/api/admin/login', async (req, reply) => {
-  const password = req.body?.password;
-  if (!passwordsMatch(password, process.env.ADMIN_PASSWORD)) {
-    return reply.code(401).send({ error: 'Invalid password' });
-  }
-  const token = app.jwt.sign({ role: 'admin' }, { expiresIn: '8h' });
-  return { token };
-});
+app.post(
+  '/api/admin/login',
+  {
+    config: {
+      rateLimit: {
+        max: 5,
+        timeWindow: '1 minute',
+      },
+    },
+  },
+  async (req, reply) => {
+    const password = req.body?.password;
+    if (!passwordsMatch(password, process.env.ADMIN_PASSWORD)) {
+      return reply.code(401).send({ error: 'Invalid password' });
+    }
+    const token = app.jwt.sign({ role: 'admin' }, { expiresIn: '8h' });
+    return { token };
+  },
+);
 
 app.get('/api/admin/session', { preHandler: [adminOnly] }, async (req) => {
   return { ok: true, role: req.user.role };
