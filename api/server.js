@@ -34,7 +34,20 @@ await pool.query(`
   CREATE INDEX IF NOT EXISTS idx_daily_stats_day ON daily_stats (day_ist);
 `);
 
-const app = Fastify({ logger: true });
+const DEFAULT_TRUST_PROXY = 'loopback, linklocal, uniquelocal';
+
+function parseTrustProxy(raw) {
+  if (raw === undefined || raw === null) return DEFAULT_TRUST_PROXY;
+  const trimmed = String(raw).trim();
+  if (!trimmed) return DEFAULT_TRUST_PROXY;
+  const lower = trimmed.toLowerCase();
+  if (lower === 'true' || lower === 'on') return true;
+  if (lower === 'false' || lower === '0' || lower === 'off') return false;
+  return trimmed;
+}
+
+const trustProxy = parseTrustProxy(process.env.TRUST_PROXY);
+const app = Fastify({ logger: true, trustProxy });
 
 await app.register(fastifyRateLimit, {
   max: 120,
@@ -104,91 +117,226 @@ function buildPaginationMeta(page, limit, total) {
   };
 }
 
-app.get('/health', async () => {
-  return { status: 'ok' };
-});
+const MAX_STATUS_CACHE_ENTRIES = 500;
+const statusCache = new Map();
+const inFlightStatusQueries = new Map();
+let statusCacheEpoch = 0;
 
-app.get('/api/status/current', async (req) => {
-  const { page, limit, offset, searchPattern } = parsePagination(req.query);
+function invalidateStatusCache() {
+  statusCacheEpoch += 1;
+  statusCache.clear();
+}
 
-  const [settingsRes, countRes] = await Promise.all([
+function getCachedStatusEntry(key) {
+  const entry = statusCache.get(key);
+  if (!entry) return null;
+  statusCache.delete(key);
+  statusCache.set(key, entry);
+  return entry;
+}
+
+function setCachedStatusEntry(key, entry) {
+  if (statusCache.has(key)) {
+    statusCache.delete(key);
+  } else if (statusCache.size >= MAX_STATUS_CACHE_ENTRIES) {
+    const oldestKey = statusCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      statusCache.delete(oldestKey);
+    }
+  }
+  statusCache.set(key, entry);
+}
+
+function setCacheHeaders(reply, status, cachedFor, lastCachedAt) {
+  reply.header('X-Cache', status);
+  if (cachedFor) {
+    reply.header('X-Cached-For', cachedFor);
+  }
+  if (lastCachedAt) {
+    reply.header('X-Last-Cached', lastCachedAt);
+  }
+}
+
+async function resolveCachedStatus({
+  reply,
+  cacheKey,
+  pollerLastCycle,
+  targetsSig,
+  settingVal,
+  loader,
+}) {
+  const cached = getCachedStatusEntry(cacheKey);
+  if (
+    pollerLastCycle &&
+    cached &&
+    cached.cachedFor === pollerLastCycle &&
+    cached.targetsSig === targetsSig &&
+    cached.settingVal === settingVal
+  ) {
+    setCacheHeaders(reply, 'HIT', cached.cachedFor, cached.lastCachedAt);
+    return cached.payload;
+  }
+
+  const epochAtStart = statusCacheEpoch;
+  const flightKey = `${cacheKey}|${pollerLastCycle ?? ''}|${targetsSig}|${settingVal}|${epochAtStart}`;
+  const existingFlight = inFlightStatusQueries.get(flightKey);
+  if (existingFlight) {
+    const result = await existingFlight;
+    setCacheHeaders(reply, 'COALESCE', result.cachedFor, result.lastCachedAt);
+    return result.payload;
+  }
+
+  const flightPromise = (async () => {
+    const payload = await loader();
+    const lastCachedAt = new Date().toISOString();
+    if (pollerLastCycle && epochAtStart === statusCacheEpoch) {
+      setCachedStatusEntry(cacheKey, {
+        cachedFor: pollerLastCycle,
+        lastCachedAt,
+        targetsSig,
+        settingVal,
+        payload,
+      });
+    }
+    return {
+      payload,
+      cachedFor: pollerLastCycle,
+      lastCachedAt,
+    };
+  })().finally(() => {
+    if (inFlightStatusQueries.get(flightKey) === flightPromise) {
+      inFlightStatusQueries.delete(flightKey);
+    }
+  });
+
+  inFlightStatusQueries.set(flightKey, flightPromise);
+  const result = await flightPromise;
+  setCacheHeaders(reply, 'MISS', result.cachedFor, result.lastCachedAt);
+  return result.payload;
+}
+
+async function loadStatusPreamble(searchPattern) {
+  const [settingsRes, sigRes] = await Promise.all([
     pool.query(
-      "SELECT key, value FROM settings WHERE key IN ('last_cycle_at', 'failure_threshold')",
+      "SELECT key, value FROM settings WHERE key IN ('last_cycle_at', 'failure_threshold', 'interval_seconds')",
     ),
     pool.query(
-      `SELECT count(*)::int AS total
+      `SELECT count(*)::int AS total, COALESCE(sum(id), 0)::bigint AS id_sum
        FROM targets
        WHERE enabled = true
          AND ($1::text = '' OR name ILIKE $1 ESCAPE '\\')`,
       [searchPattern],
     ),
   ]);
+
   const settingsMap = new Map(settingsRes.rows.map((r) => [r.key, r.value]));
-  const pollerLastCycle = settingsMap.get('last_cycle_at') ?? null;
+  const rawLastCycle = settingsMap.get('last_cycle_at');
+  const pollerLastCycle =
+    typeof rawLastCycle === 'string' && rawLastCycle.length > 0
+      ? rawLastCycle
+      : null;
+
   const rawThreshold = Number(settingsMap.get('failure_threshold'));
   const failureThreshold =
     Number.isInteger(rawThreshold) && rawThreshold >= 1 ? rawThreshold : 1;
-  const totalTargets = countRes.rows[0]?.total ?? 0;
 
-  const targetsRes = await pool.query(
-    `WITH paged_targets AS (
-       SELECT id, name
-       FROM targets
-       WHERE enabled = true
-         AND ($2::text = '' OR name ILIKE $2 ESCAPE '\\')
-       ORDER BY id ASC
-       LIMIT $3::int OFFSET $4::int
-     )
-     SELECT
-       t.id,
-       t.name,
-       s.checked_at,
-       s.latency_ms,
-       s.recent_count,
-       s.recent_all_failed
-     FROM paged_targets t
-     LEFT JOIN LATERAL (
-       SELECT
-         max(checked_at) AS checked_at,
-         (array_agg(latency_ms ORDER BY checked_at DESC))[1] AS latency_ms,
-         count(*)::int AS recent_count,
-         bool_and(NOT ok) AS recent_all_failed
-       FROM (
-         SELECT ok, checked_at, latency_ms
-         FROM checks
-         WHERE target_id = t.id
-         ORDER BY checked_at DESC
-         LIMIT $1::int
-       ) latest
-     ) s ON true
-     ORDER BY t.id ASC`,
-    [failureThreshold, searchPattern, limit, offset],
-  );
+  const rawInterval = Number(settingsMap.get('interval_seconds'));
+  const intervalSeconds =
+    Number.isInteger(rawInterval) && rawInterval >= 1 ? rawInterval : 60;
 
-  const targets = targetsRes.rows.map((row) => {
-    const count = row.recent_count ?? 0;
-    let ok = null;
-    if (count > 0) {
-      const isDown = count >= failureThreshold && row.recent_all_failed === true;
-      ok = !isDown;
-    }
-    return {
-      id: row.id,
-      name: row.name,
-      ok,
-      checked_at: row.checked_at ? row.checked_at.toISOString() : null,
-      latency_ms: row.latency_ms ?? null,
-    };
-  });
+  const totalTargets = sigRes.rows[0]?.total ?? 0;
+  const targetIdSum = String(sigRes.rows[0]?.id_sum ?? 0);
 
   return {
-    poller_last_cycle: pollerLastCycle,
-    pagination: buildPaginationMeta(page, limit, totalTargets),
-    targets,
+    pollerLastCycle,
+    failureThreshold,
+    intervalSeconds,
+    totalTargets,
+    targetsSig: `${totalTargets}:${targetIdSum}`,
   };
+}
+
+app.get('/health', async () => {
+  return { status: 'ok' };
 });
 
-app.get('/api/status/daily', async (req) => {
+app.get('/api/status/current', async (req, reply) => {
+  const { page, limit, offset, searchPattern } = parsePagination(req.query);
+  const {
+    pollerLastCycle,
+    failureThreshold,
+    totalTargets,
+    targetsSig,
+  } = await loadStatusPreamble(searchPattern);
+
+  return resolveCachedStatus({
+    reply,
+    cacheKey: `current:${page}:${limit}:${searchPattern}`,
+    pollerLastCycle,
+    targetsSig,
+    settingVal: failureThreshold,
+    loader: async () => {
+      const targetsRes = await pool.query(
+        `WITH paged_targets AS (
+           SELECT id, name
+           FROM targets
+           WHERE enabled = true
+             AND ($2::text = '' OR name ILIKE $2 ESCAPE '\\')
+           ORDER BY id ASC
+           LIMIT $3::int OFFSET $4::int
+         )
+         SELECT
+           t.id,
+           t.name,
+           s.checked_at,
+           s.latency_ms,
+           s.recent_count,
+           s.recent_all_failed
+         FROM paged_targets t
+         LEFT JOIN LATERAL (
+           SELECT
+             max(checked_at) AS checked_at,
+             (array_agg(latency_ms ORDER BY checked_at DESC))[1] AS latency_ms,
+             count(*)::int AS recent_count,
+             bool_and(NOT ok) AS recent_all_failed
+           FROM (
+             SELECT ok, checked_at, latency_ms
+             FROM checks
+             WHERE target_id = t.id
+             ORDER BY checked_at DESC
+             LIMIT $1::int
+           ) latest
+         ) s ON true
+         ORDER BY t.id ASC`,
+        [failureThreshold, searchPattern, limit, offset],
+      );
+
+      const targets = targetsRes.rows.map((row) => {
+        const count = row.recent_count ?? 0;
+        let ok = null;
+        if (count > 0) {
+          const isDown = count >= failureThreshold && row.recent_all_failed === true;
+          ok = !isDown;
+        }
+        return {
+          id: row.id,
+          name: row.name,
+          ok,
+          checked_at: row.checked_at ? row.checked_at.toISOString() : null,
+          latency_ms: row.latency_ms ?? null,
+        };
+      });
+
+      return {
+        poller_last_cycle: pollerLastCycle,
+        pagination: buildPaginationMeta(page, limit, totalTargets),
+        targets,
+      };
+    },
+  });
+});
+
+app.get('/api/status/daily', async (req, reply) => {
   const rawDays = req.query?.days;
   let days = 30;
   if (rawDays !== undefined && rawDays !== '') {
@@ -198,67 +346,67 @@ app.get('/api/status/daily', async (req) => {
     }
   }
   const { page, limit, offset, searchPattern } = parsePagination(req.query);
+  const {
+    pollerLastCycle,
+    intervalSeconds,
+    totalTargets,
+    targetsSig,
+  } = await loadStatusPreamble(searchPattern);
 
-  const [intervalRes, countRes, dailyRes] = await Promise.all([
-    pool.query("SELECT value FROM settings WHERE key = 'interval_seconds'"),
-    pool.query(
-      `SELECT count(*)::int AS total
-       FROM targets
-       WHERE enabled = true
-         AND ($1::text = '' OR name ILIKE $1 ESCAPE '\\')`,
-      [searchPattern],
-    ),
-    pool.query(
-      `WITH paged_targets AS (
-         SELECT id, name
-         FROM targets
-         WHERE enabled = true
-           AND ($2::text = '' OR name ILIKE $2 ESCAPE '\\')
-         ORDER BY id ASC
-         LIMIT $3::int OFFSET $4::int
-       ),
-       combined AS (
-         SELECT ds.target_id, ds.day_ist AS day, ds.total, ds.failed
-         FROM daily_stats ds
-         JOIN paged_targets pt ON pt.id = ds.target_id
-         WHERE ds.day_ist >= ((now() AT TIME ZONE 'Asia/Kolkata')::date - ($1::int - 1))
+  return resolveCachedStatus({
+    reply,
+    cacheKey: `daily:${days}:${page}:${limit}:${searchPattern}`,
+    pollerLastCycle,
+    targetsSig,
+    settingVal: intervalSeconds,
+    loader: async () => {
+      const dailyRes = await pool.query(
+        `WITH paged_targets AS (
+           SELECT id, name
+           FROM targets
+           WHERE enabled = true
+             AND ($2::text = '' OR name ILIKE $2 ESCAPE '\\')
+           ORDER BY id ASC
+           LIMIT $3::int OFFSET $4::int
+         ),
+         combined AS (
+           SELECT ds.target_id, ds.day_ist AS day, ds.total, ds.failed
+           FROM daily_stats ds
+           JOIN paged_targets pt ON pt.id = ds.target_id
+           WHERE ds.day_ist >= ((now() AT TIME ZONE 'Asia/Kolkata')::date - ($1::int - 1))
 
-         UNION ALL
+           UNION ALL
 
+           SELECT
+             c.target_id,
+             (c.checked_at AT TIME ZONE 'Asia/Kolkata')::date AS day,
+             count(*)::int AS total,
+             count(*) FILTER (WHERE NOT c.ok)::int AS failed
+           FROM checks c
+           JOIN paged_targets pt ON pt.id = c.target_id
+           WHERE c.checked_at >= (((now() AT TIME ZONE 'Asia/Kolkata')::date - ($1::int - 1) * INTERVAL '1 day') AT TIME ZONE 'Asia/Kolkata')
+           GROUP BY c.target_id, (c.checked_at AT TIME ZONE 'Asia/Kolkata')::date
+         )
          SELECT
-           c.target_id,
-           (c.checked_at AT TIME ZONE 'Asia/Kolkata')::date AS day,
-           count(*)::int AS total,
-           count(*) FILTER (WHERE NOT c.ok)::int AS failed
-         FROM checks c
-         JOIN paged_targets pt ON pt.id = c.target_id
-         WHERE c.checked_at >= (((now() AT TIME ZONE 'Asia/Kolkata')::date - ($1::int - 1) * INTERVAL '1 day') AT TIME ZONE 'Asia/Kolkata')
-         GROUP BY c.target_id, (c.checked_at AT TIME ZONE 'Asia/Kolkata')::date
-       )
-       SELECT
-         pt.name,
-         to_char(a.day, 'YYYY-MM-DD') AS day,
-         sum(a.failed)::int AS failed,
-         sum(a.total)::int AS total
-       FROM combined a
-       JOIN paged_targets pt ON pt.id = a.target_id
-       GROUP BY pt.id, pt.name, a.day
-       ORDER BY pt.id ASC, day ASC`,
-      [days, searchPattern, limit, offset],
-    ),
-  ]);
+           pt.name,
+           to_char(a.day, 'YYYY-MM-DD') AS day,
+           sum(a.failed)::int AS failed,
+           sum(a.total)::int AS total
+         FROM combined a
+         JOIN paged_targets pt ON pt.id = a.target_id
+         GROUP BY pt.id, pt.name, a.day
+         ORDER BY pt.id ASC, day ASC`,
+        [days, searchPattern, limit, offset],
+      );
 
-  const rawInterval = Number(intervalRes.rows[0]?.value);
-  const intervalSeconds =
-    Number.isInteger(rawInterval) && rawInterval >= 1 ? rawInterval : 60;
-  const totalTargets = countRes.rows[0]?.total ?? 0;
-
-  return {
-    days,
-    interval_seconds: intervalSeconds,
-    pagination: buildPaginationMeta(page, limit, totalTargets),
-    rows: dailyRes.rows,
-  };
+      return {
+        days,
+        interval_seconds: intervalSeconds,
+        pagination: buildPaginationMeta(page, limit, totalTargets),
+        rows: dailyRes.rows,
+      };
+    },
+  });
 });
 
 const EDITABLE_SETTINGS_KEYS = [
@@ -340,6 +488,7 @@ app.put('/api/admin/settings', { preHandler: [adminOnly] }, async (req, reply) =
      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
     [keys, values],
   );
+  invalidateStatusCache();
 
   const settings = await loadEditableSettings();
   return { ok: true, ...settings };
@@ -416,6 +565,7 @@ app.post('/api/admin/targets', { preHandler: [adminOnly] }, async (req, reply) =
     'INSERT INTO targets (name, health_url, enabled) VALUES ($1, $2, $3) RETURNING id, name, health_url, enabled',
     [name, healthUrl, enabled],
   );
+  invalidateStatusCache();
   return reply.code(201).send(rows[0]);
 });
 
@@ -480,6 +630,7 @@ app.put('/api/admin/targets/:id', { preHandler: [adminOnly] }, async (req, reply
   if (rowCount === 0) {
     return reply.code(404).send({ error: 'Target not found' });
   }
+  invalidateStatusCache();
   return rows[0];
 });
 
@@ -497,6 +648,7 @@ app.delete('/api/admin/targets/:id', { preHandler: [adminOnly] }, async (req, re
   if (rowCount === 0) {
     return reply.code(404).send({ error: 'Target not found' });
   }
+  invalidateStatusCache();
   return { ok: true, id };
 });
 

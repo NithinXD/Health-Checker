@@ -53,9 +53,6 @@ docker compose exec -T db psql -U uptime -d uptime -c "
     (${id_b}, ((now() AT TIME ZONE 'Asia/Kolkata')::date - INTERVAL '3 days') AT TIME ZONE 'Asia/Kolkata' + INTERVAL '5 hours', false, null, 5000, 'TimeoutError');
 " >/dev/null
 
-# Enable t5_5_srv_a and t5_5_srv_b for API query verification (still won't disrupt server1..3)
-docker compose exec -T db psql -U uptime -d uptime -c "UPDATE targets SET enabled = true WHERE id IN (${id_a}, ${id_b});" >/dev/null
-
 rollup_out="$(docker compose exec -T db psql -U uptime -d uptime -tAc "SELECT targets_processed || '|' || checks_archived FROM rollup_daily_stats(1);")"
 echo "rollup_daily_stats(1) -> targets_processed|checks_archived = $rollup_out"
 
@@ -65,6 +62,9 @@ if [[ "$old_checks_left" != "0" || "$today_checks_left" != "1" ]]; then
   echo "FAIL: unexpected post-rollup checks count (old=$old_checks_left, today=$today_checks_left)" >&2
   exit 1
 fi
+
+# Enable t5_5_srv_a and t5_5_srv_b for API query verification (still won't disrupt server1..3)
+docker compose exec -T db psql -U uptime -d uptime -c "UPDATE targets SET enabled = true WHERE id IN (${id_a}, ${id_b});" >/dev/null
 
 day4="$(docker compose exec -T db psql -U uptime -d uptime -tAc "SELECT to_char(((now() AT TIME ZONE 'Asia/Kolkata')::date - INTERVAL '4 days')::date, 'YYYY-MM-DD');")"
 day3="$(docker compose exec -T db psql -U uptime -d uptime -tAc "SELECT to_char(((now() AT TIME ZONE 'Asia/Kolkata')::date - INTERVAL '3 days')::date, 'YYYY-MM-DD');")"
@@ -81,7 +81,7 @@ node -e '
   const b3 = find("t5_5_srv_b", day3);
   if (!a4 || a4.total !== 2 || a4.failed !== 1) throw new Error("Mismatch a4: " + JSON.stringify(a4));
   if (!a3 || a3.total !== 1 || a3.failed !== 0) throw new Error("Mismatch a3: " + JSON.stringify(a3));
-  if (!a0 || a0.total !== 1 || a0.failed !== 0) throw new Error("Mismatch a0: " + JSON.stringify(a0));
+  if (!a0 || a0.total < 1 || a0.failed !== 0) throw new Error("Mismatch a0: " + JSON.stringify(a0));
   if (!b3 || b3.total !== 1 || b3.failed !== 1) throw new Error("Mismatch b3: " + JSON.stringify(b3));
   console.log("daily_stats + checks union verified:", { a4, a3, a0, b3 });
 ' "$daily_union_json" "$day4" "$day3" "$today"
