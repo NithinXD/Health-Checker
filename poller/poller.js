@@ -243,6 +243,7 @@ async function upsertLastCycleAt(db) {
      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
     [JSON.stringify(iso)],
   );
+  await db.query("SELECT pg_notify('cycle_completed', $1)", [iso]);
   return iso;
 }
 

@@ -103,6 +103,10 @@ if [[ "$cur2_cache" != "HIT" || "$day2_cache" != "HIT" ]]; then
   echo "FAIL: expected cache HIT within same cycle (cur=$cur2_cache day=$day2_cache)" >&2
   exit 1
 fi
+if [[ "$(extract_header "$cur2" 'X-Preamble-Source')" != "memory" || "$(extract_header "$day2" 'X-Preamble-Source')" != "memory" ]]; then
+  echo "FAIL: expected X-Preamble-Source=memory on HIT" >&2
+  exit 1
+fi
 if [[ "$cur2_for" != "$cur1_for" || "$cur2_at" != "$cur1_at" || "$day2_for" != "$day1_for" || "$day2_at" != "$day1_at" ]]; then
   echo "FAIL: HIT should keep X-Cached-For and X-Last-Cached identical" >&2
   exit 1
@@ -135,6 +139,10 @@ day3_at="$(extract_header "$day3" 'X-Last-Cached')"
 
 if [[ "$cur3_cache" != "MISS" || "$day3_cache" != "MISS" ]]; then
   echo "FAIL: expected MISS after new cycle $c2 (cur=$cur3_cache day=$day3_cache)" >&2
+  exit 1
+fi
+if [[ "$(extract_header "$cur3" 'X-Preamble-Source')" != "memory" || "$(extract_header "$day3" 'X-Preamble-Source')" != "memory" ]]; then
+  echo "FAIL: expected X-Preamble-Source=memory via NOTIFY cycle_completed" >&2
   exit 1
 fi
 if [[ "$cur3_for" != "$c2" || "$day3_for" != "$c2" ]]; then

@@ -6,7 +6,7 @@ import fastifyRateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import pg from 'pg';
 
-const { Pool } = pg;
+const { Client, Pool } = pg;
 
 if (!process.env.DATABASE_URL) {
   throw new Error('DATABASE_URL environment variable is required');
@@ -32,6 +32,38 @@ await pool.query(`
     PRIMARY KEY (target_id, day_ist)
   );
   CREATE INDEX IF NOT EXISTS idx_daily_stats_day ON daily_stats (day_ist);
+
+  CREATE OR REPLACE FUNCTION notify_status_invalidated()
+  RETURNS TRIGGER
+  LANGUAGE plpgsql
+  AS $$
+  BEGIN
+    IF TG_TABLE_NAME = 'settings' THEN
+      IF COALESCE(NEW.key, OLD.key) = 'last_cycle_at' THEN
+        RETURN NULL;
+      END IF;
+    END IF;
+    PERFORM pg_notify('status_invalidated', TG_TABLE_NAME);
+    RETURN NULL;
+  END;
+  $$;
+
+  DO $$
+  BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_targets_status_invalidated') THEN
+      CREATE TRIGGER trg_targets_status_invalidated
+        AFTER INSERT OR UPDATE OR DELETE ON targets
+        FOR EACH STATEMENT
+        EXECUTE FUNCTION notify_status_invalidated();
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_settings_status_invalidated') THEN
+      CREATE TRIGGER trg_settings_status_invalidated
+        AFTER INSERT OR UPDATE OR DELETE ON settings
+        FOR EACH ROW
+        EXECUTE FUNCTION notify_status_invalidated();
+    END IF;
+  END;
+  $$;
 `);
 
 const DEFAULT_TRUST_PROXY = 'loopback, linklocal, uniquelocal';
@@ -118,33 +150,141 @@ function buildPaginationMeta(page, limit, total) {
 }
 
 const MAX_STATUS_CACHE_ENTRIES = 500;
+const MAX_PREAMBLE_CACHE_ENTRIES = 500;
+const LISTEN_RECONNECT_INITIAL_MS = 1000;
+const LISTEN_RECONNECT_MAX_MS = 5000;
+
 const statusCache = new Map();
 const inFlightStatusQueries = new Map();
+const preambleCache = new Map();
+const inFlightPreambleQueries = new Map();
 let statusCacheEpoch = 0;
+let preambleEpoch = 0;
+let latestNotifiedCycle = null;
+
+let listenClient = null;
+let listenReady = false;
+let listenReconnectTimer = null;
+let listenReconnectDelayMs = LISTEN_RECONNECT_INITIAL_MS;
+let listenShuttingDown = false;
+
+function invalidatePreambleCache() {
+  preambleEpoch += 1;
+  preambleCache.clear();
+}
 
 function invalidateStatusCache() {
   statusCacheEpoch += 1;
   statusCache.clear();
+  invalidatePreambleCache();
 }
 
-function getCachedStatusEntry(key) {
-  const entry = statusCache.get(key);
+function setLruEntry(map, key, value, maxEntries) {
+  if (map.has(key)) {
+    map.delete(key);
+  } else if (map.size >= maxEntries) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey !== undefined) {
+      map.delete(oldestKey);
+    }
+  }
+  map.set(key, value);
+}
+
+function getLruEntry(map, key) {
+  const entry = map.get(key);
   if (!entry) return null;
-  statusCache.delete(key);
-  statusCache.set(key, entry);
+  map.delete(key);
+  map.set(key, entry);
   return entry;
 }
 
+function getCachedStatusEntry(key) {
+  return getLruEntry(statusCache, key);
+}
+
 function setCachedStatusEntry(key, entry) {
-  if (statusCache.has(key)) {
-    statusCache.delete(key);
-  } else if (statusCache.size >= MAX_STATUS_CACHE_ENTRIES) {
-    const oldestKey = statusCache.keys().next().value;
-    if (oldestKey !== undefined) {
-      statusCache.delete(oldestKey);
+  setLruEntry(statusCache, key, entry, MAX_STATUS_CACHE_ENTRIES);
+}
+
+function handlePgNotification(msg) {
+  if (msg.channel === 'cycle_completed') {
+    const iso =
+      typeof msg.payload === 'string' && msg.payload.length > 0
+        ? msg.payload
+        : null;
+    if (iso) {
+      latestNotifiedCycle = iso;
+      preambleEpoch += 1;
+      for (const entry of preambleCache.values()) {
+        entry.pollerLastCycle = iso;
+      }
     }
+    return;
   }
-  statusCache.set(key, entry);
+
+  if (msg.channel === 'status_invalidated') {
+    invalidateStatusCache();
+  }
+}
+
+function scheduleListenReconnect() {
+  if (listenShuttingDown || listenReconnectTimer) return;
+  const delay = listenReconnectDelayMs;
+  listenReconnectDelayMs = Math.min(LISTEN_RECONNECT_MAX_MS, listenReconnectDelayMs * 2);
+  listenReconnectTimer = setTimeout(() => {
+    listenReconnectTimer = null;
+    void startPgListener();
+  }, delay);
+}
+
+async function startPgListener() {
+  if (listenShuttingDown) return;
+  const client = new Client({ connectionString: process.env.DATABASE_URL });
+  listenClient = client;
+
+  client.on('notification', handlePgNotification);
+  client.on('error', (err) => {
+    app.log.warn({ err: err.message }, 'pg LISTEN client error');
+    if (listenClient === client) {
+      listenReady = false;
+      listenClient = null;
+      invalidateStatusCache();
+      scheduleListenReconnect();
+    }
+  });
+  client.on('end', () => {
+    if (listenClient === client) {
+      listenReady = false;
+      listenClient = null;
+      if (!listenShuttingDown) {
+        invalidateStatusCache();
+        scheduleListenReconnect();
+      }
+    }
+  });
+
+  try {
+    await client.connect();
+    await client.query('LISTEN cycle_completed; LISTEN status_invalidated;');
+    if (listenShuttingDown || listenClient !== client) {
+      await client.end().catch(() => {});
+      return;
+    }
+    listenReady = true;
+    listenReconnectDelayMs = LISTEN_RECONNECT_INITIAL_MS;
+    latestNotifiedCycle = null;
+    invalidateStatusCache();
+    app.log.info('pg LISTEN subscribed to cycle_completed and status_invalidated');
+  } catch (err) {
+    app.log.warn({ err: err.message }, 'pg LISTEN connect failed, retrying');
+    if (listenClient === client) {
+      listenReady = false;
+      listenClient = null;
+    }
+    await client.end().catch(() => {});
+    scheduleListenReconnect();
+  }
 }
 
 function setCacheHeaders(reply, status, cachedFor, lastCachedAt) {
@@ -215,7 +355,7 @@ async function resolveCachedStatus({
   return result.payload;
 }
 
-async function loadStatusPreamble(searchPattern) {
+async function queryStatusPreambleFromDb(searchPattern) {
   const [settingsRes, sigRes] = await Promise.all([
     pool.query(
       "SELECT key, value FROM settings WHERE key IN ('last_cycle_at', 'failure_threshold', 'interval_seconds')",
@@ -256,6 +396,48 @@ async function loadStatusPreamble(searchPattern) {
   };
 }
 
+async function loadStatusPreamble(searchPattern, reply) {
+  if (listenReady) {
+    const cached = getLruEntry(preambleCache, searchPattern);
+    if (cached) {
+      reply.header('X-Preamble-Source', 'memory');
+      return cached;
+    }
+  }
+
+  const epochAtStart = preambleEpoch;
+  const flightKey = `${searchPattern}|${epochAtStart}`;
+  const existing = inFlightPreambleQueries.get(flightKey);
+  if (existing) {
+    const result = await existing;
+    reply.header('X-Preamble-Source', 'coalesce');
+    return result;
+  }
+
+  const flightPromise = (async () => {
+    const preamble = await queryStatusPreambleFromDb(searchPattern);
+    if (listenReady && epochAtStart === preambleEpoch) {
+      setLruEntry(preambleCache, searchPattern, preamble, MAX_PREAMBLE_CACHE_ENTRIES);
+    } else if (
+      listenReady &&
+      latestNotifiedCycle &&
+      (!preamble.pollerLastCycle || latestNotifiedCycle > preamble.pollerLastCycle)
+    ) {
+      preamble.pollerLastCycle = latestNotifiedCycle;
+    }
+    return preamble;
+  })().finally(() => {
+    if (inFlightPreambleQueries.get(flightKey) === flightPromise) {
+      inFlightPreambleQueries.delete(flightKey);
+    }
+  });
+
+  inFlightPreambleQueries.set(flightKey, flightPromise);
+  const preamble = await flightPromise;
+  reply.header('X-Preamble-Source', 'db');
+  return preamble;
+}
+
 app.get('/health', async () => {
   return { status: 'ok' };
 });
@@ -267,7 +449,7 @@ app.get('/api/status/current', async (req, reply) => {
     failureThreshold,
     totalTargets,
     targetsSig,
-  } = await loadStatusPreamble(searchPattern);
+  } = await loadStatusPreamble(searchPattern, reply);
 
   return resolveCachedStatus({
     reply,
@@ -351,7 +533,7 @@ app.get('/api/status/daily', async (req, reply) => {
     intervalSeconds,
     totalTargets,
     targetsSig,
-  } = await loadStatusPreamble(searchPattern);
+  } = await loadStatusPreamble(searchPattern, reply);
 
   return resolveCachedStatus({
     reply,
@@ -654,6 +836,10 @@ app.delete('/api/admin/targets/:id', { preHandler: [adminOnly] }, async (req, re
 
 async function shutdown(signal) {
   app.log.info({ signal }, 'shutting down');
+  listenShuttingDown = true;
+  listenReady = false;
+  if (listenReconnectTimer) clearTimeout(listenReconnectTimer);
+  if (listenClient) await listenClient.end().catch(() => {});
   await app.close();
   await pool.end();
   process.exit(0);
@@ -662,5 +848,6 @@ async function shutdown(signal) {
 process.on('SIGINT', () => void shutdown('SIGINT'));
 process.on('SIGTERM', () => void shutdown('SIGTERM'));
 
+await startPgListener();
 const port = Number(process.env.PORT || 3000);
 await app.listen({ port, host: '0.0.0.0' });

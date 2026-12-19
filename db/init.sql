@@ -113,6 +113,33 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION notify_status_invalidated()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF TG_TABLE_NAME = 'settings' THEN
+    IF COALESCE(NEW.key, OLD.key) = 'last_cycle_at' THEN
+      RETURN NULL;
+    END IF;
+  END IF;
+  PERFORM pg_notify('status_invalidated', TG_TABLE_NAME);
+  RETURN NULL;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_targets_status_invalidated ON targets;
+CREATE TRIGGER trg_targets_status_invalidated
+  AFTER INSERT OR UPDATE OR DELETE ON targets
+  FOR EACH STATEMENT
+  EXECUTE FUNCTION notify_status_invalidated();
+
+DROP TRIGGER IF EXISTS trg_settings_status_invalidated ON settings;
+CREATE TRIGGER trg_settings_status_invalidated
+  AFTER INSERT OR UPDATE OR DELETE ON settings
+  FOR EACH ROW
+  EXECUTE FUNCTION notify_status_invalidated();
+
 INSERT INTO targets (name, health_url) VALUES
   ('server1', 'http://server1:3000/health'),
   ('server2', 'http://server2:3000/health'),
