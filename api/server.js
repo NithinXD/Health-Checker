@@ -118,33 +118,58 @@ function buildPaginationMeta(page, limit, total) {
 }
 
 const MAX_STATUS_CACHE_ENTRIES = 500;
+const MAX_PREAMBLE_CACHE_ENTRIES = 500;
+const DEFAULT_PREAMBLE_CACHE_TTL_MS = 1500;
+
+function parsePreambleTtlMs(raw) {
+  const n = Number.parseInt(String(raw ?? ''), 10);
+  return Number.isInteger(n) && n >= 1 ? n : DEFAULT_PREAMBLE_CACHE_TTL_MS;
+}
+
+const PREAMBLE_CACHE_TTL_MS = parsePreambleTtlMs(
+  process.env.PREAMBLE_CACHE_TTL_MS,
+);
+
 const statusCache = new Map();
 const inFlightStatusQueries = new Map();
+const preambleCache = new Map();
+const inFlightPreambleQueries = new Map();
 let statusCacheEpoch = 0;
+let preambleEpoch = 0;
 
 function invalidateStatusCache() {
   statusCacheEpoch += 1;
   statusCache.clear();
+  preambleEpoch += 1;
+  preambleCache.clear();
 }
 
-function getCachedStatusEntry(key) {
-  const entry = statusCache.get(key);
+function getLruEntry(map, key) {
+  const entry = map.get(key);
   if (!entry) return null;
-  statusCache.delete(key);
-  statusCache.set(key, entry);
+  map.delete(key);
+  map.set(key, entry);
   return entry;
 }
 
-function setCachedStatusEntry(key, entry) {
-  if (statusCache.has(key)) {
-    statusCache.delete(key);
-  } else if (statusCache.size >= MAX_STATUS_CACHE_ENTRIES) {
-    const oldestKey = statusCache.keys().next().value;
+function setLruEntry(map, key, value, maxEntries) {
+  if (map.has(key)) {
+    map.delete(key);
+  } else if (map.size >= maxEntries) {
+    const oldestKey = map.keys().next().value;
     if (oldestKey !== undefined) {
-      statusCache.delete(oldestKey);
+      map.delete(oldestKey);
     }
   }
-  statusCache.set(key, entry);
+  map.set(key, value);
+}
+
+function getCachedStatusEntry(key) {
+  return getLruEntry(statusCache, key);
+}
+
+function setCachedStatusEntry(key, entry) {
+  setLruEntry(statusCache, key, entry, MAX_STATUS_CACHE_ENTRIES);
 }
 
 function setCacheHeaders(reply, status, cachedFor, lastCachedAt) {
@@ -215,7 +240,7 @@ async function resolveCachedStatus({
   return result.payload;
 }
 
-async function loadStatusPreamble(searchPattern) {
+async function queryStatusPreambleFromDb(searchPattern) {
   const [settingsRes, sigRes] = await Promise.all([
     pool.query(
       "SELECT key, value FROM settings WHERE key IN ('last_cycle_at', 'failure_threshold', 'interval_seconds')",
@@ -256,6 +281,49 @@ async function loadStatusPreamble(searchPattern) {
   };
 }
 
+async function loadStatusPreamble(searchPattern, reply) {
+  const now = Date.now();
+  const cached = getLruEntry(preambleCache, searchPattern);
+  if (cached && cached.expiresAt > now) {
+    reply.header('X-Preamble-Source', 'memory');
+    return cached.preamble;
+  }
+
+  const epochAtStart = preambleEpoch;
+  const flightKey = `${searchPattern}|${epochAtStart}`;
+  const existing = inFlightPreambleQueries.get(flightKey);
+  if (existing) {
+    const preamble = await existing;
+    reply.header('X-Preamble-Source', 'coalesce');
+    return preamble;
+  }
+
+  const flightPromise = (async () => {
+    const preamble = await queryStatusPreambleFromDb(searchPattern);
+    if (preamble.pollerLastCycle && epochAtStart === preambleEpoch) {
+      setLruEntry(
+        preambleCache,
+        searchPattern,
+        {
+          expiresAt: Date.now() + PREAMBLE_CACHE_TTL_MS,
+          preamble,
+        },
+        MAX_PREAMBLE_CACHE_ENTRIES,
+      );
+    }
+    return preamble;
+  })().finally(() => {
+    if (inFlightPreambleQueries.get(flightKey) === flightPromise) {
+      inFlightPreambleQueries.delete(flightKey);
+    }
+  });
+
+  inFlightPreambleQueries.set(flightKey, flightPromise);
+  const preamble = await flightPromise;
+  reply.header('X-Preamble-Source', 'db');
+  return preamble;
+}
+
 app.get('/health', async () => {
   return { status: 'ok' };
 });
@@ -267,7 +335,7 @@ app.get('/api/status/current', async (req, reply) => {
     failureThreshold,
     totalTargets,
     targetsSig,
-  } = await loadStatusPreamble(searchPattern);
+  } = await loadStatusPreamble(searchPattern, reply);
 
   return resolveCachedStatus({
     reply,
@@ -351,7 +419,7 @@ app.get('/api/status/daily', async (req, reply) => {
     intervalSeconds,
     totalTargets,
     targetsSig,
-  } = await loadStatusPreamble(searchPattern);
+  } = await loadStatusPreamble(searchPattern, reply);
 
   return resolveCachedStatus({
     reply,

@@ -89,7 +89,7 @@ if [[ "$cur1_for" != "$c1" || "$day1_for" != "$c1" ]]; then
   exit 1
 fi
 
-sleep 1
+sleep 0.4
 cur2="$(fetch_headers_and_body 'http://localhost:8080/api/status/current?page=1&limit=7')"
 day2="$(fetch_headers_and_body 'http://localhost:8080/api/status/daily?days=30&page=1&limit=7')"
 cur2_cache="$(extract_header "$cur2" 'X-Cache')"
@@ -101,6 +101,10 @@ day2_at="$(extract_header "$day2" 'X-Last-Cached')"
 
 if [[ "$cur2_cache" != "HIT" || "$day2_cache" != "HIT" ]]; then
   echo "FAIL: expected cache HIT within same cycle (cur=$cur2_cache day=$day2_cache)" >&2
+  exit 1
+fi
+if [[ "$(extract_header "$cur2" 'X-Preamble-Source')" != "memory" || "$(extract_header "$day2" 'X-Preamble-Source')" != "memory" ]]; then
+  echo "FAIL: expected X-Preamble-Source=memory within 1.5s TTL" >&2
   exit 1
 fi
 if [[ "$cur2_for" != "$cur1_for" || "$cur2_at" != "$cur1_at" || "$day2_for" != "$day1_for" || "$day2_at" != "$day1_at" ]]; then
@@ -123,6 +127,9 @@ if [[ "$c2" == "$c1" ]]; then
   echo "FAIL: poller did not advance to cycle 2" >&2
   exit 1
 fi
+
+# Wait past the 1.5s preamble TTL before verifying cross-cycle MISS -> HIT
+sleep 2
 
 cur3="$(fetch_headers_and_body 'http://localhost:8080/api/status/current?page=1&limit=7')"
 day3="$(fetch_headers_and_body 'http://localhost:8080/api/status/daily?days=30&page=1&limit=7')"
