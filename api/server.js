@@ -172,6 +172,69 @@ function setCachedStatusEntry(key, entry) {
   setLruEntry(statusCache, key, entry, MAX_STATUS_CACHE_ENTRIES);
 }
 
+function parseOptionalBool(raw) {
+  if (raw === undefined || raw === null) return null;
+  const trimmed = String(raw).trim().toLowerCase();
+  if (!trimmed) return null;
+  if (trimmed === 'true' || trimmed === '1' || trimmed === 'on') return true;
+  if (trimmed === 'false' || trimmed === '0' || trimmed === 'off') return false;
+  return null;
+}
+
+const CACHE_DEBUG_HEADERS_SETTING = parseOptionalBool(
+  process.env.CACHE_DEBUG_HEADERS,
+);
+const CACHE_DEBUG_LOGS =
+  parseOptionalBool(process.env.CACHE_DEBUG_LOGS) === true;
+
+function shouldEmitDebugHeaders(req) {
+  if (CACHE_DEBUG_HEADERS_SETTING === true) return true;
+  if (CACHE_DEBUG_HEADERS_SETTING === false) return false;
+  return String(req?.query?.debug ?? '') === '1';
+}
+
+function getDbHitLabel(preambleQueried, statusQueried) {
+  if (preambleQueried && statusQueried) return 'preamble+status';
+  if (preambleQueried) return 'preamble-only';
+  if (statusQueried) return 'status-only';
+  return 'none';
+}
+
+function finalizeStatusObservability({
+  req,
+  reply,
+  route,
+  preambleInfo,
+  statusInfo,
+}) {
+  const preambleQueried = preambleInfo.source === 'db';
+  const statusQueried = statusInfo.source === 'db';
+  const dbQueryCount =
+    (preambleQueried ? preambleInfo.queryCount : 0) +
+    (statusQueried ? statusInfo.queryCount : 0);
+  const dbHit = getDbHitLabel(preambleQueried, statusQueried);
+
+  if (shouldEmitDebugHeaders(req)) {
+    reply.header('X-DB-Hit', dbHit);
+    reply.header('X-DB-Query-Count', String(dbQueryCount));
+    reply.header('X-Status-Source', statusInfo.source);
+  }
+
+  if (CACHE_DEBUG_LOGS) {
+    req.log.info(
+      {
+        route,
+        dbHit,
+        dbQueryCount,
+        preambleSource: preambleInfo.source,
+        statusSource: statusInfo.source,
+        cachedFor: statusInfo.cachedFor,
+      },
+      'status cache observability',
+    );
+  }
+}
+
 function setCacheHeaders(reply, status, cachedFor, lastCachedAt) {
   reply.header('X-Cache', status);
   if (cachedFor) {
@@ -199,7 +262,14 @@ async function resolveCachedStatus({
     cached.settingVal === settingVal
   ) {
     setCacheHeaders(reply, 'HIT', cached.cachedFor, cached.lastCachedAt);
-    return cached.payload;
+    return {
+      payload: cached.payload,
+      statusInfo: {
+        source: 'memory',
+        queryCount: 0,
+        cachedFor: cached.cachedFor,
+      },
+    };
   }
 
   const epochAtStart = statusCacheEpoch;
@@ -208,7 +278,14 @@ async function resolveCachedStatus({
   if (existingFlight) {
     const result = await existingFlight;
     setCacheHeaders(reply, 'COALESCE', result.cachedFor, result.lastCachedAt);
-    return result.payload;
+    return {
+      payload: result.payload,
+      statusInfo: {
+        source: 'coalesce',
+        queryCount: 0,
+        cachedFor: result.cachedFor,
+      },
+    };
   }
 
   const flightPromise = (async () => {
@@ -237,7 +314,14 @@ async function resolveCachedStatus({
   inFlightStatusQueries.set(flightKey, flightPromise);
   const result = await flightPromise;
   setCacheHeaders(reply, 'MISS', result.cachedFor, result.lastCachedAt);
-  return result.payload;
+  return {
+    payload: result.payload,
+    statusInfo: {
+      source: 'db',
+      queryCount: 1,
+      cachedFor: result.cachedFor,
+    },
+  };
 }
 
 async function queryStatusPreambleFromDb(searchPattern) {
@@ -286,7 +370,10 @@ async function loadStatusPreamble(searchPattern, reply) {
   const cached = getLruEntry(preambleCache, searchPattern);
   if (cached && cached.expiresAt > now) {
     reply.header('X-Preamble-Source', 'memory');
-    return cached.preamble;
+    return {
+      preamble: cached.preamble,
+      preambleInfo: { source: 'memory', queryCount: 0 },
+    };
   }
 
   const epochAtStart = preambleEpoch;
@@ -295,7 +382,10 @@ async function loadStatusPreamble(searchPattern, reply) {
   if (existing) {
     const preamble = await existing;
     reply.header('X-Preamble-Source', 'coalesce');
-    return preamble;
+    return {
+      preamble,
+      preambleInfo: { source: 'coalesce', queryCount: 0 },
+    };
   }
 
   const flightPromise = (async () => {
@@ -321,7 +411,10 @@ async function loadStatusPreamble(searchPattern, reply) {
   inFlightPreambleQueries.set(flightKey, flightPromise);
   const preamble = await flightPromise;
   reply.header('X-Preamble-Source', 'db');
-  return preamble;
+  return {
+    preamble,
+    preambleInfo: { source: 'db', queryCount: 2 },
+  };
 }
 
 app.get('/health', async () => {
@@ -331,13 +424,11 @@ app.get('/health', async () => {
 app.get('/api/status/current', async (req, reply) => {
   const { page, limit, offset, searchPattern } = parsePagination(req.query);
   const {
-    pollerLastCycle,
-    failureThreshold,
-    totalTargets,
-    targetsSig,
+    preamble: { pollerLastCycle, failureThreshold, totalTargets, targetsSig },
+    preambleInfo,
   } = await loadStatusPreamble(searchPattern, reply);
 
-  return resolveCachedStatus({
+  const { payload, statusInfo } = await resolveCachedStatus({
     reply,
     cacheKey: `current:${page}:${limit}:${searchPattern}`,
     pollerLastCycle,
@@ -402,6 +493,15 @@ app.get('/api/status/current', async (req, reply) => {
       };
     },
   });
+
+  finalizeStatusObservability({
+    req,
+    reply,
+    route: '/api/status/current',
+    preambleInfo,
+    statusInfo,
+  });
+  return payload;
 });
 
 app.get('/api/status/daily', async (req, reply) => {
@@ -415,13 +515,11 @@ app.get('/api/status/daily', async (req, reply) => {
   }
   const { page, limit, offset, searchPattern } = parsePagination(req.query);
   const {
-    pollerLastCycle,
-    intervalSeconds,
-    totalTargets,
-    targetsSig,
+    preamble: { pollerLastCycle, intervalSeconds, totalTargets, targetsSig },
+    preambleInfo,
   } = await loadStatusPreamble(searchPattern, reply);
 
-  return resolveCachedStatus({
+  const { payload, statusInfo } = await resolveCachedStatus({
     reply,
     cacheKey: `daily:${days}:${page}:${limit}:${searchPattern}`,
     pollerLastCycle,
@@ -475,6 +573,15 @@ app.get('/api/status/daily', async (req, reply) => {
       };
     },
   });
+
+  finalizeStatusObservability({
+    req,
+    reply,
+    route: '/api/status/daily',
+    preambleInfo,
+    statusInfo,
+  });
+  return payload;
 });
 
 const EDITABLE_SETTINGS_KEYS = [

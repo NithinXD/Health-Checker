@@ -84,6 +84,10 @@ if [[ "$cur1_cache" != "MISS" || "$day1_cache" != "MISS" ]]; then
   echo "FAIL: expected initial MISS (cur=$cur1_cache day=$day1_cache)" >&2
   exit 1
 fi
+if [[ -n "$(extract_header "$cur1" 'X-DB-Hit')" || -n "$(extract_header "$cur1" 'X-DB-Query-Count')" || -n "$(extract_header "$cur1" 'X-Status-Source')" ]]; then
+  echo "FAIL: debug headers must be omitted by default when CACHE_DEBUG_HEADERS is off" >&2
+  exit 1
+fi
 if [[ "$cur1_for" != "$c1" || "$day1_for" != "$c1" ]]; then
   echo "FAIL: expected X-Cached-For=$c1 (cur=$cur1_for day=$day1_for)" >&2
   exit 1
@@ -211,5 +215,28 @@ node -e '
     }
   })().catch(err => { console.error(err); process.exit(1); });
 '
+
+echo "5) Verifying DB observability headers (?debug=1)..."
+docker compose exec -T db psql -U uptime -d uptime -c "UPDATE settings SET value='60' WHERE key='interval_seconds';" >/dev/null
+sleep 2
+dbg_cold="$(fetch_headers_and_body 'http://localhost:8080/api/status/current?page=1&limit=19&debug=1')"
+if [[ "$(extract_header "$dbg_cold" 'X-DB-Hit')" != "preamble+status" || "$(extract_header "$dbg_cold" 'X-DB-Query-Count')" != "3" || "$(extract_header "$dbg_cold" 'X-Preamble-Source')" != "db" || "$(extract_header "$dbg_cold" 'X-Status-Source')" != "db" ]]; then
+  echo "FAIL: expected preamble+status (3) on cold ?debug=1 call, got hit=$(extract_header "$dbg_cold" 'X-DB-Hit') count=$(extract_header "$dbg_cold" 'X-DB-Query-Count') p=$(extract_header "$dbg_cold" 'X-Preamble-Source') s=$(extract_header "$dbg_cold" 'X-Status-Source')" >&2
+  exit 1
+fi
+
+dbg_hit="$(fetch_headers_and_body 'http://localhost:8080/api/status/current?page=1&limit=19&debug=1')"
+if [[ "$(extract_header "$dbg_hit" 'X-DB-Hit')" != "none" || "$(extract_header "$dbg_hit" 'X-DB-Query-Count')" != "0" || "$(extract_header "$dbg_hit" 'X-Preamble-Source')" != "memory" || "$(extract_header "$dbg_hit" 'X-Status-Source')" != "memory" ]]; then
+  echo "FAIL: expected none (0) within 1.5s TTL, got hit=$(extract_header "$dbg_hit" 'X-DB-Hit') count=$(extract_header "$dbg_hit" 'X-DB-Query-Count') p=$(extract_header "$dbg_hit" 'X-Preamble-Source') s=$(extract_header "$dbg_hit" 'X-Status-Source')" >&2
+  exit 1
+fi
+
+sleep 2
+dbg_preamble="$(fetch_headers_and_body 'http://localhost:8080/api/status/current?page=1&limit=19&debug=1')"
+if [[ "$(extract_header "$dbg_preamble" 'X-DB-Hit')" != "preamble-only" || "$(extract_header "$dbg_preamble" 'X-DB-Query-Count')" != "2" || "$(extract_header "$dbg_preamble" 'X-Preamble-Source')" != "db" || "$(extract_header "$dbg_preamble" 'X-Status-Source')" != "memory" ]]; then
+  echo "FAIL: expected preamble-only (2) after 1.5s TTL, got hit=$(extract_header "$dbg_preamble" 'X-DB-Hit') count=$(extract_header "$dbg_preamble" 'X-DB-Query-Count') p=$(extract_header "$dbg_preamble" 'X-Preamble-Source') s=$(extract_header "$dbg_preamble" 'X-Status-Source')" >&2
+  exit 1
+fi
+echo "Observability verified: preamble+status(3) -> none(0) -> preamble-only(2)"
 
 echo "PASS: T5.6 cycle-keyed status cache verified"
