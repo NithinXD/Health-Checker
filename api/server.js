@@ -23,6 +23,17 @@ const pool = new Pool({
   max: 5,
 });
 
+await pool.query(`
+  CREATE TABLE IF NOT EXISTS daily_stats (
+    target_id INT NOT NULL REFERENCES targets(id) ON DELETE CASCADE,
+    day_ist DATE NOT NULL,
+    total INT NOT NULL DEFAULT 0,
+    failed INT NOT NULL DEFAULT 0,
+    PRIMARY KEY (target_id, day_ist)
+  );
+  CREATE INDEX IF NOT EXISTS idx_daily_stats_day ON daily_stats (day_ist);
+`);
+
 const app = Fastify({ logger: true });
 
 await app.register(fastifyRateLimit, {
@@ -60,29 +71,82 @@ async function adminOnly(req, reply) {
   }
 }
 
+const DEFAULT_PAGE = 1;
+const DEFAULT_PAGE_LIMIT = 50;
+const MAX_PAGE_LIMIT = 200;
+
+function parsePagination(query = {}) {
+  const rawPage = Number.parseInt(String(query?.page ?? ''), 10);
+  const rawLimit = Number.parseInt(String(query?.limit ?? ''), 10);
+  const page = Number.isFinite(rawPage) && rawPage >= 1 ? rawPage : DEFAULT_PAGE;
+  const limit =
+    Number.isFinite(rawLimit) && rawLimit >= 1
+      ? Math.min(MAX_PAGE_LIMIT, rawLimit)
+      : DEFAULT_PAGE_LIMIT;
+  const rawSearch = typeof query?.q === 'string' ? query.q.trim() : '';
+  const searchPattern = rawSearch
+    ? `%${rawSearch.replace(/[\\%_]/g, '\\$&')}%`
+    : '';
+  return {
+    page,
+    limit,
+    offset: (page - 1) * limit,
+    searchPattern,
+  };
+}
+
+function buildPaginationMeta(page, limit, total) {
+  return {
+    page,
+    limit,
+    total,
+    total_pages: Math.max(1, Math.ceil(total / limit)),
+  };
+}
+
 app.get('/health', async () => {
   return { status: 'ok' };
 });
 
-app.get('/api/status/current', async () => {
-  const settingsRes = await pool.query(
-    "SELECT key, value FROM settings WHERE key IN ('last_cycle_at', 'failure_threshold')",
-  );
+app.get('/api/status/current', async (req) => {
+  const { page, limit, offset, searchPattern } = parsePagination(req.query);
+
+  const [settingsRes, countRes] = await Promise.all([
+    pool.query(
+      "SELECT key, value FROM settings WHERE key IN ('last_cycle_at', 'failure_threshold')",
+    ),
+    pool.query(
+      `SELECT count(*)::int AS total
+       FROM targets
+       WHERE enabled = true
+         AND ($1::text = '' OR name ILIKE $1 ESCAPE '\\')`,
+      [searchPattern],
+    ),
+  ]);
   const settingsMap = new Map(settingsRes.rows.map((r) => [r.key, r.value]));
   const pollerLastCycle = settingsMap.get('last_cycle_at') ?? null;
   const rawThreshold = Number(settingsMap.get('failure_threshold'));
   const failureThreshold =
     Number.isInteger(rawThreshold) && rawThreshold >= 1 ? rawThreshold : 1;
+  const totalTargets = countRes.rows[0]?.total ?? 0;
 
   const targetsRes = await pool.query(
-    `SELECT
+    `WITH paged_targets AS (
+       SELECT id, name
+       FROM targets
+       WHERE enabled = true
+         AND ($2::text = '' OR name ILIKE $2 ESCAPE '\\')
+       ORDER BY id ASC
+       LIMIT $3::int OFFSET $4::int
+     )
+     SELECT
        t.id,
        t.name,
        s.checked_at,
        s.latency_ms,
        s.recent_count,
        s.recent_all_failed
-     FROM targets t
+     FROM paged_targets t
      LEFT JOIN LATERAL (
        SELECT
          max(checked_at) AS checked_at,
@@ -97,9 +161,8 @@ app.get('/api/status/current', async () => {
          LIMIT $1::int
        ) latest
      ) s ON true
-     WHERE t.enabled = true
      ORDER BY t.id ASC`,
-    [failureThreshold],
+    [failureThreshold, searchPattern, limit, offset],
   );
 
   const targets = targetsRes.rows.map((row) => {
@@ -120,6 +183,7 @@ app.get('/api/status/current', async () => {
 
   return {
     poller_last_cycle: pollerLastCycle,
+    pagination: buildPaginationMeta(page, limit, totalTargets),
     targets,
   };
 });
@@ -133,32 +197,66 @@ app.get('/api/status/daily', async (req) => {
       days = Math.min(365, Math.max(1, parsed));
     }
   }
+  const { page, limit, offset, searchPattern } = parsePagination(req.query);
 
-  const [intervalRes, dailyRes] = await Promise.all([
+  const [intervalRes, countRes, dailyRes] = await Promise.all([
     pool.query("SELECT value FROM settings WHERE key = 'interval_seconds'"),
     pool.query(
-      `SELECT
-         t.name,
-         to_char((c.checked_at AT TIME ZONE 'Asia/Kolkata')::date, 'YYYY-MM-DD') AS day,
-         count(*) FILTER (WHERE NOT c.ok)::int AS failed,
-         count(*)::int AS total
-       FROM checks c
-       JOIN targets t ON t.id = c.target_id
-       WHERE t.enabled = true
-         AND c.checked_at >= (((now() AT TIME ZONE 'Asia/Kolkata')::date - ($1::int - 1) * INTERVAL '1 day') AT TIME ZONE 'Asia/Kolkata')
-       GROUP BY t.id, t.name, (c.checked_at AT TIME ZONE 'Asia/Kolkata')::date
-       ORDER BY t.id ASC, day ASC`,
-      [days],
+      `SELECT count(*)::int AS total
+       FROM targets
+       WHERE enabled = true
+         AND ($1::text = '' OR name ILIKE $1 ESCAPE '\\')`,
+      [searchPattern],
+    ),
+    pool.query(
+      `WITH paged_targets AS (
+         SELECT id, name
+         FROM targets
+         WHERE enabled = true
+           AND ($2::text = '' OR name ILIKE $2 ESCAPE '\\')
+         ORDER BY id ASC
+         LIMIT $3::int OFFSET $4::int
+       ),
+       combined AS (
+         SELECT ds.target_id, ds.day_ist AS day, ds.total, ds.failed
+         FROM daily_stats ds
+         JOIN paged_targets pt ON pt.id = ds.target_id
+         WHERE ds.day_ist >= ((now() AT TIME ZONE 'Asia/Kolkata')::date - ($1::int - 1))
+
+         UNION ALL
+
+         SELECT
+           c.target_id,
+           (c.checked_at AT TIME ZONE 'Asia/Kolkata')::date AS day,
+           count(*)::int AS total,
+           count(*) FILTER (WHERE NOT c.ok)::int AS failed
+         FROM checks c
+         JOIN paged_targets pt ON pt.id = c.target_id
+         WHERE c.checked_at >= (((now() AT TIME ZONE 'Asia/Kolkata')::date - ($1::int - 1) * INTERVAL '1 day') AT TIME ZONE 'Asia/Kolkata')
+         GROUP BY c.target_id, (c.checked_at AT TIME ZONE 'Asia/Kolkata')::date
+       )
+       SELECT
+         pt.name,
+         to_char(a.day, 'YYYY-MM-DD') AS day,
+         sum(a.failed)::int AS failed,
+         sum(a.total)::int AS total
+       FROM combined a
+       JOIN paged_targets pt ON pt.id = a.target_id
+       GROUP BY pt.id, pt.name, a.day
+       ORDER BY pt.id ASC, day ASC`,
+      [days, searchPattern, limit, offset],
     ),
   ]);
 
   const rawInterval = Number(intervalRes.rows[0]?.value);
   const intervalSeconds =
     Number.isInteger(rawInterval) && rawInterval >= 1 ? rawInterval : 60;
+  const totalTargets = countRes.rows[0]?.total ?? 0;
 
   return {
     days,
     interval_seconds: intervalSeconds,
+    pagination: buildPaginationMeta(page, limit, totalTargets),
     rows: dailyRes.rows,
   };
 });
@@ -266,11 +364,29 @@ function parsePositiveId(raw) {
   return Number.isSafeInteger(id) && id >= 1 ? id : null;
 }
 
-app.get('/api/admin/targets', { preHandler: [adminOnly] }, async () => {
-  const { rows } = await pool.query(
-    'SELECT id, name, health_url, enabled FROM targets ORDER BY id ASC',
-  );
-  return { targets: rows };
+app.get('/api/admin/targets', { preHandler: [adminOnly] }, async (req) => {
+  const { page, limit, offset, searchPattern } = parsePagination(req.query);
+  const [countRes, listRes] = await Promise.all([
+    pool.query(
+      `SELECT count(*)::int AS total
+       FROM targets
+       WHERE ($1::text = '' OR name ILIKE $1 ESCAPE '\\')`,
+      [searchPattern],
+    ),
+    pool.query(
+      `SELECT id, name, health_url, enabled
+       FROM targets
+       WHERE ($1::text = '' OR name ILIKE $1 ESCAPE '\\')
+       ORDER BY id ASC
+       LIMIT $2::int OFFSET $3::int`,
+      [searchPattern, limit, offset],
+    ),
+  ]);
+  const total = countRes.rows[0]?.total ?? 0;
+  return {
+    pagination: buildPaginationMeta(page, limit, total),
+    targets: listRes.rows,
+  };
 });
 
 app.post('/api/admin/targets', { preHandler: [adminOnly] }, async (req, reply) => {

@@ -18,7 +18,15 @@ x-poller: &poller
 
 services:
   db:
-    image: postgres:16-alpine
+    build: ./db
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_cron
+      - -c
+      - cron.database_name=${POSTGRES_DB:-uptime}
+      - -c
+      - cron.timezone=Asia/Kolkata
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-uptime}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}

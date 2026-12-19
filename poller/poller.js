@@ -10,6 +10,8 @@ const DEFAULT_TIMEOUT_MS = 5000;
 const DEFAULT_RETENTION_DAYS = 90;
 const DEFAULT_LEASE_TTL_SECONDS = 15;
 const DEFAULT_LEASE_RENEW_MS = 5000;
+const DEFAULT_POLL_BATCH_SIZE = 50;
+const DEFAULT_INSERT_CHUNK_SIZE = 1000;
 const RETENTION_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 const LEASE_SCHEMA_SQL = `
@@ -82,23 +84,30 @@ export async function checkOne(target, timeoutMs) {
 async function insertCheckResults(checkedAt, results, db = getPool()) {
   if (results.length === 0) return;
 
-  const values = [];
-  const placeholders = results.map((r, idx) => {
-    const base = idx * 6;
-    values.push(r.targetId, checkedAt, r.ok, r.httpStatus, r.latencyMs, r.error);
-    return `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6})`;
-  });
+  for (let offset = 0; offset < results.length; offset += DEFAULT_INSERT_CHUNK_SIZE) {
+    const chunk = results.slice(offset, offset + DEFAULT_INSERT_CHUNK_SIZE);
+    const values = [];
+    const placeholders = chunk.map((r, idx) => {
+      const base = idx * 6;
+      values.push(r.targetId, checkedAt, r.ok, r.httpStatus, r.latencyMs, r.error);
+      return `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6})`;
+    });
 
-  await db.query(
-    `INSERT INTO checks (target_id, checked_at, ok, http_status, latency_ms, error)
-     VALUES ${placeholders.join(', ')}`,
-    values,
-  );
+    await db.query(
+      `INSERT INTO checks (target_id, checked_at, ok, http_status, latency_ms, error)
+       VALUES ${placeholders.join(', ')}`,
+      values,
+    );
+  }
 }
 
 function parsePositiveInt(val, fallback) {
   const n = Number(val);
   return Number.isInteger(n) && n >= 1 ? n : fallback;
+}
+
+export function getPollBatchSize() {
+  return parsePositiveInt(process.env.POLLER_BATCH_SIZE, DEFAULT_POLL_BATCH_SIZE);
 }
 
 export function getHolderId() {
@@ -241,6 +250,7 @@ export async function cycle({
   holderId = null,
   ttlSeconds = getLeaseTtlSeconds(),
   db = getPool(),
+  batchSize = getPollBatchSize(),
 } = {}) {
   if (holderId) {
     const lease = await tryAcquireOrRenewLease(db, holderId, ttlSeconds);
@@ -252,13 +262,29 @@ export async function cycle({
   const { intervalSeconds, timeoutMs, retentionDays } = await loadSettings(db);
   await runRetentionIfDue(db, retentionDays);
   const checkedAt = new Date();
-  const { rows: targets } = await db.query(
-    'SELECT id, name, health_url FROM targets WHERE enabled = true ORDER BY id',
-  );
 
-  const results = await Promise.all(
-    targets.map((target) => checkOne(target, timeoutMs)),
-  );
+  const results = [];
+  let lastTargetId = 0;
+  while (true) {
+    if (stopping && holderId) {
+      return { lostLease: true };
+    }
+    const { rows: batch } = await db.query(
+      `SELECT id, name, health_url
+       FROM targets
+       WHERE enabled = true AND id > $1
+       ORDER BY id ASC
+       LIMIT $2`,
+      [lastTargetId, batchSize],
+    );
+    if (batch.length === 0) break;
+    lastTargetId = batch[batch.length - 1].id;
+
+    const batchResults = await Promise.all(
+      batch.map((target) => checkOne(target, timeoutMs)),
+    );
+    results.push(...batchResults);
+  }
 
   if (stopping && holderId) {
     return { lostLease: true };

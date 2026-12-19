@@ -22,9 +22,9 @@ Lightweight uptime monitor built with Postgres 16, Node 20 (Fastify), a standalo
 
 ## Architecture
 
-- `db` (`postgres:16-alpine`): Stores `targets`, `checks`, `settings`, and `poller_lease` (initialized by `db/init.sql`).
-- `poller` & `poller-standby` (`poller/poller.js`): Active-standby pollers coordinated via an atomic TTL lease row in `poller_lease` (`POLLER_LEASE_TTL_SECONDS`, default `15`). Only the active lease holder polls all `enabled = true` targets in parallel every `interval_seconds`, records every check row (pass, fail, or timeout), updates `settings.last_cycle_at`, and purges rows older than `retention_days` on startup and once every 24 hours; if the active holder crashes or hangs past the TTL, the standby takes over automatically.
-- `dashboard-api` (`api/server.js`): Serves static HTML from `api/web/` plus public status and JWT-protected admin endpoints on port `8080 -> 3000`. It never contacts monitored targets directly.
+- `db` (`db/Dockerfile`, Postgres 16 + `pg_cron`): Stores `targets`, `checks`, `settings`, `poller_lease`, and `daily_stats` (initialized by `db/init.sql`). A `pg_cron` job (`nightly-daily-stats-rollup`, `0 0 * * *` `Asia/Kolkata`) runs `rollup_daily_stats(1)` target-ID-by-target-ID to archive older `checks` into `daily_stats` and delete archived rows.
+- `poller` & `poller-standby` (`poller/poller.js`): Active-standby pollers coordinated via an atomic TTL lease row in `poller_lease` (`POLLER_LEASE_TTL_SECONDS`, default `15`). Only the active lease holder polls `enabled = true` targets in keyset-paginated batches ordered by `id` (`POLLER_BATCH_SIZE`, default `50`) every `interval_seconds`, records check rows, updates `settings.last_cycle_at`, and purges rows older than `retention_days` on startup and once every 24 hours; if the active holder crashes or hangs past the TTL, the standby takes over automatically.
+- `dashboard-api` (`api/server.js`): Serves static HTML from `api/web/` plus paginated public status (combining `daily_stats` and recent `checks`) and JWT-protected admin endpoints on port `8080 -> 3000`. It never contacts monitored targets directly.
 - `server1`–`server3`: Dummy `node:20-alpine` `/health` containers for local testing (`restart: "no"`).
 
 ## Testing

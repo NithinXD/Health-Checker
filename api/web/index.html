@@ -180,6 +180,46 @@
       margin-bottom: 16px;
       font-weight: 600;
     }
+    .toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .toolbar-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .toolbar input[type="search"],
+    .toolbar select {
+      padding: 6px 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font-size: 0.875rem;
+      background: #ffffff;
+      color: var(--text);
+    }
+    .toolbar button {
+      padding: 6px 12px;
+      border-radius: 6px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: var(--text);
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .toolbar button:hover:not(:disabled) {
+      background: #f1f5f9;
+    }
+    .toolbar button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
   </style>
 </head>
 <body>
@@ -204,6 +244,23 @@
 
     <div id="stale-warning" class="stale-warning" role="alert" hidden></div>
     <div id="error-box" class="error-msg" hidden></div>
+
+    <div class="toolbar">
+      <div class="toolbar-group">
+        <input id="search-input" type="search" placeholder="Filter servers..." aria-label="Filter servers">
+        <select id="page-limit" aria-label="Servers per page">
+          <option value="20">20 / page</option>
+          <option value="50" selected>50 / page</option>
+          <option value="100">100 / page</option>
+        </select>
+      </div>
+      <div class="toolbar-group">
+        <button id="prev-page-btn" type="button" disabled>Prev</button>
+        <span id="page-info" class="meta">Page 1 of 1</span>
+        <button id="next-page-btn" type="button" disabled>Next</button>
+      </div>
+    </div>
+
     <section id="targets" class="targets" aria-live="polite"></section>
   </main>
   <div id="grid-tooltip" class="grid-tooltip" role="tooltip" hidden></div>
@@ -216,8 +273,17 @@
     const staleWarningEl = document.getElementById('stale-warning');
     const errorBoxEl = document.getElementById('error-box');
     const tooltipEl = document.getElementById('grid-tooltip');
+    const searchInputEl = document.getElementById('search-input');
+    const pageLimitEl = document.getElementById('page-limit');
+    const prevPageBtnEl = document.getElementById('prev-page-btn');
+    const nextPageBtnEl = document.getElementById('next-page-btn');
+    const pageInfoEl = document.getElementById('page-info');
     let lastPollerCycle = null;
     let hasLoaded = false;
+    let currentPage = 1;
+    let pageLimit = 50;
+    let searchQuery = '';
+    let searchDebounceTimer = null;
 
     function formatIstTimestamp(isoOrDate) {
       const dt = isoOrDate instanceof Date ? isoOrDate : new Date(isoOrDate);
@@ -413,11 +479,30 @@
       }
     }
 
+    function updatePaginationControls(pagination) {
+      const page = pagination?.page ?? currentPage;
+      const totalPages = pagination?.total_pages ?? 1;
+      const total = pagination?.total ?? 0;
+      const noun = total === 1 ? 'target' : 'targets';
+      pageInfoEl.textContent = `Page ${page} of ${totalPages} (${total} ${noun})`;
+      prevPageBtnEl.disabled = page <= 1;
+      nextPageBtnEl.disabled = page >= totalPages;
+    }
+
     async function refresh() {
       try {
+        const params = new URLSearchParams({
+          page: String(currentPage),
+          limit: String(pageLimit),
+        });
+        if (searchQuery) {
+          params.set('q', searchQuery);
+        }
+        const qs = params.toString();
+
         const [curRes, dailyRes] = await Promise.all([
-          fetch('/api/status/current', { cache: 'no-store' }),
-          fetch('/api/status/daily?days=30', { cache: 'no-store' }),
+          fetch(`/api/status/current?${qs}`, { cache: 'no-store' }),
+          fetch(`/api/status/daily?days=30&${qs}`, { cache: 'no-store' }),
         ]);
         if (!curRes.ok) throw new Error(`current HTTP ${curRes.status}`);
         if (!dailyRes.ok) throw new Error(`daily HTTP ${dailyRes.status}`);
@@ -427,10 +512,18 @@
           dailyRes.json(),
         ]);
 
+        const totalPages = curData.pagination?.total_pages ?? 1;
+        if (currentPage > totalPages) {
+          currentPage = totalPages;
+          await refresh();
+          return;
+        }
+
         errorBoxEl.hidden = true;
         hasLoaded = true;
         lastPollerCycle = curData.poller_last_cycle ?? null;
         updateStaleBanner(lastPollerCycle);
+        updatePaginationControls(curData.pagination);
         renderTargets(
           curData.targets,
           dailyData.rows,
@@ -442,6 +535,33 @@
         errorBoxEl.hidden = false;
       }
     }
+
+    prevPageBtnEl.addEventListener('click', () => {
+      if (currentPage > 1) {
+        currentPage -= 1;
+        void refresh();
+      }
+    });
+
+    nextPageBtnEl.addEventListener('click', () => {
+      currentPage += 1;
+      void refresh();
+    });
+
+    pageLimitEl.addEventListener('change', () => {
+      pageLimit = Number.parseInt(pageLimitEl.value, 10) || 50;
+      currentPage = 1;
+      void refresh();
+    });
+
+    searchInputEl.addEventListener('input', () => {
+      clearTimeout(searchDebounceTimer);
+      searchDebounceTimer = setTimeout(() => {
+        searchQuery = searchInputEl.value.trim();
+        currentPage = 1;
+        void refresh();
+      }, 250);
+    });
 
     refresh();
     setInterval(refresh, 60000);

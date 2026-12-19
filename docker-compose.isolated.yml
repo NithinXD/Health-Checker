@@ -25,9 +25,17 @@ x-poller: &poller
 
 services:
   db:
-    image: postgres:16-alpine
+    build: ./db
     container_name: uptime-db
     restart: always
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_cron
+      - -c
+      - cron.database_name=${POSTGRES_DB:-uptime}
+      - -c
+      - cron.timezone=Asia/Kolkata
     security_opt:
       - no-new-privileges:true
     environment:

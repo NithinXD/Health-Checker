@@ -150,6 +150,33 @@
       margin-top: 16px;
       flex-wrap: wrap;
     }
+    .table-toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .table-toolbar-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .table-toolbar input[type="search"],
+    .table-toolbar select {
+      padding: 6px 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font-size: 0.875rem;
+      background: #fff;
+      color: var(--text);
+    }
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
   </style>
 </head>
 <body>
@@ -228,6 +255,21 @@
       <section class="card">
         <h2>Monitored Targets</h2>
         <p class="muted">Prefer <strong>Disable</strong> to pause monitoring while keeping check history. Deleting a target permanently deletes all of its history.</p>
+        <div class="table-toolbar">
+          <div class="table-toolbar-group">
+            <input id="admin-search-input" type="search" placeholder="Filter targets..." aria-label="Filter targets">
+            <select id="admin-page-limit" aria-label="Targets per page">
+              <option value="20">20 / page</option>
+              <option value="50" selected>50 / page</option>
+              <option value="100">100 / page</option>
+            </select>
+          </div>
+          <div class="table-toolbar-group">
+            <button id="admin-prev-btn" class="btn-secondary" type="button" disabled>Prev</button>
+            <span id="admin-page-info" class="muted">Page 1 of 1</span>
+            <button id="admin-next-btn" class="btn-secondary" type="button" disabled>Next</button>
+          </div>
+        </div>
         <table>
           <thead>
             <tr>
@@ -259,6 +301,10 @@
     let authToken = null;
     let editingTargetId = null;
     let pendingDeleteTarget = null;
+    let adminPage = 1;
+    let adminLimit = 50;
+    let adminSearchQuery = '';
+    let adminSearchTimer = null;
 
     const statusBannerEl = document.getElementById('status-banner');
     const loginSectionEl = document.getElementById('login-section');
@@ -269,6 +315,11 @@
     const settingsFormEl = document.getElementById('settings-form');
     const addTargetFormEl = document.getElementById('add-target-form');
     const targetsTbodyEl = document.getElementById('targets-tbody');
+    const adminSearchInputEl = document.getElementById('admin-search-input');
+    const adminPageLimitEl = document.getElementById('admin-page-limit');
+    const adminPrevBtnEl = document.getElementById('admin-prev-btn');
+    const adminNextBtnEl = document.getElementById('admin-next-btn');
+    const adminPageInfoEl = document.getElementById('admin-page-info');
     const deleteDialogEl = document.getElementById('delete-dialog');
     const deleteDialogTextEl = document.getElementById('delete-dialog-text');
     const deleteCancelBtnEl = document.getElementById('delete-cancel-btn');
@@ -466,9 +517,54 @@
     }
 
     async function loadTargets() {
-      const data = await apiFetch('/api/admin/targets');
+      const params = new URLSearchParams({
+        page: String(adminPage),
+        limit: String(adminLimit),
+      });
+      if (adminSearchQuery) {
+        params.set('q', adminSearchQuery);
+      }
+      const data = await apiFetch(`/api/admin/targets?${params.toString()}`);
+      const totalPages = data.pagination?.total_pages ?? 1;
+      if (adminPage > totalPages) {
+        adminPage = totalPages;
+        await loadTargets();
+        return;
+      }
+      const total = data.pagination?.total ?? data.targets.length;
+      const noun = total === 1 ? 'target' : 'targets';
+      adminPageInfoEl.textContent = `Page ${data.pagination?.page ?? adminPage} of ${totalPages} (${total} ${noun})`;
+      adminPrevBtnEl.disabled = adminPage <= 1;
+      adminNextBtnEl.disabled = adminPage >= totalPages;
       renderTargets(data.targets);
     }
+
+    adminPrevBtnEl.addEventListener('click', () => {
+      if (adminPage > 1) {
+        adminPage -= 1;
+        loadTargets().catch((err) => showBanner(err.message, true));
+      }
+    });
+
+    adminNextBtnEl.addEventListener('click', () => {
+      adminPage += 1;
+      loadTargets().catch((err) => showBanner(err.message, true));
+    });
+
+    adminPageLimitEl.addEventListener('change', () => {
+      adminLimit = Number.parseInt(adminPageLimitEl.value, 10) || 50;
+      adminPage = 1;
+      loadTargets().catch((err) => showBanner(err.message, true));
+    });
+
+    adminSearchInputEl.addEventListener('input', () => {
+      clearTimeout(adminSearchTimer);
+      adminSearchTimer = setTimeout(() => {
+        adminSearchQuery = adminSearchInputEl.value.trim();
+        adminPage = 1;
+        loadTargets().catch((err) => showBanner(err.message, true));
+      }, 250);
+    });
 
     loginFormEl.addEventListener('submit', async (event) => {
       event.preventDefault();
