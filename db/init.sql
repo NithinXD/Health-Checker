@@ -22,6 +22,13 @@ CREATE TABLE settings (
   value JSONB NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS poller_lease (
+  id INT PRIMARY KEY CHECK (id = 1),
+  holder_id TEXT NOT NULL,
+  acquired_at TIMESTAMPTZ NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL
+);
+
 INSERT INTO targets (name, health_url) VALUES
   ('server1', 'http://server1:3000/health'),
   ('server2', 'http://server2:3000/health'),

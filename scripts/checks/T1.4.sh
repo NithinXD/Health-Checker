@@ -41,7 +41,11 @@ before_recent="$(docker compose exec -T db psql -U uptime -d uptime -tAc "SELECT
 echo "Recent rows before restart: $before_recent"
 
 echo "Restarting poller to trigger startup retention cleanup..."
-docker compose restart poller
+restart_svcs=(poller)
+if docker compose ps --services --filter status=running | grep -qx "poller-standby"; then
+  restart_svcs+=(poller-standby)
+fi
+docker compose restart "${restart_svcs[@]}"
 
 # Wait for startup cycle + retention cleanup to run
 for i in $(seq 1 20); do

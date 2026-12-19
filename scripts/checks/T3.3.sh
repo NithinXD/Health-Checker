@@ -8,8 +8,13 @@
 set -euo pipefail
 export MSYS_NO_PATHCONV=1
 
+standby_was_running=0
+
 cleanup() {
   docker start poller >/dev/null 2>&1 || true
+  if [[ "$standby_was_running" == "1" ]]; then
+    docker start poller-standby >/dev/null 2>&1 || true
+  fi
 }
 trap cleanup EXIT
 
@@ -53,7 +58,12 @@ for i in $(seq 1 15); do
 done
 
 echo "Stopping poller and waiting 3-4 minutes until poller_last_cycle > 3 minutes old..."
-docker stop poller
+if docker compose ps --services --filter status=running | grep -qx "poller-standby"; then
+  standby_was_running=1
+  docker stop poller poller-standby
+else
+  docker stop poller
+fi
 
 stale=0
 for i in $(seq 1 48); do
@@ -79,7 +89,11 @@ if [[ "$stale" != "1" ]]; then
 fi
 
 echo "Starting poller and waiting for warning to clear..."
-docker start poller
+if [[ "$standby_was_running" == "1" ]]; then
+  docker start poller poller-standby
+else
+  docker start poller
+fi
 
 cleared=0
 for i in $(seq 1 20); do

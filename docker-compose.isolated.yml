@@ -11,6 +11,18 @@
 #   POLLER_DATABASE_URL=postgres://user:pass@db-host:5432/uptime?sslmode=require \
 #     docker compose -f docker-compose.isolated.yml up --build -d --no-deps poller
 
+x-poller: &poller
+  build: ./poller
+  restart: always
+  security_opt:
+    - no-new-privileges:true
+  depends_on:
+    db:
+      condition: service_healthy
+  networks:
+    - db_internal
+    - poller_egress
+
 services:
   db:
     image: postgres:16-alpine
@@ -35,19 +47,20 @@ services:
       start_period: 5s
 
   poller:
-    build: ./poller
+    <<: *poller
     container_name: uptime-poller
-    restart: always
-    security_opt:
-      - no-new-privileges:true
-    depends_on:
-      db:
-        condition: service_healthy
     environment:
       DATABASE_URL: ${POLLER_DATABASE_URL:-postgres://${POSTGRES_USER:-uptime}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@db:5432/${POSTGRES_DB:-uptime}}
-    networks:
-      - db_internal
-      - poller_egress
+      POLLER_ID: poller-1
+      POLLER_LEASE_TTL_SECONDS: ${POLLER_LEASE_TTL_SECONDS:-15}
+
+  poller-standby:
+    <<: *poller
+    container_name: uptime-poller-standby
+    environment:
+      DATABASE_URL: ${POLLER_DATABASE_URL:-postgres://${POSTGRES_USER:-uptime}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@db:5432/${POSTGRES_DB:-uptime}}
+      POLLER_ID: poller-2
+      POLLER_LEASE_TTL_SECONDS: ${POLLER_LEASE_TTL_SECONDS:-15}
 
   dashboard-api:
     build: ./api

@@ -22,8 +22,8 @@ Lightweight uptime monitor built with Postgres 16, Node 20 (Fastify), a standalo
 
 ## Architecture
 
-- `db` (`postgres:16-alpine`): Stores `targets`, `checks`, and `settings` (initialized by `db/init.sql`).
-- `poller` (`poller/poller.js`): Polls all `enabled = true` targets in parallel every `interval_seconds`, records every check row (pass, fail, or timeout), updates `settings.last_cycle_at`, and purges rows older than `retention_days` on startup and once every 24 hours.
+- `db` (`postgres:16-alpine`): Stores `targets`, `checks`, `settings`, and `poller_lease` (initialized by `db/init.sql`).
+- `poller` & `poller-standby` (`poller/poller.js`): Active-standby pollers coordinated via an atomic TTL lease row in `poller_lease` (`POLLER_LEASE_TTL_SECONDS`, default `15`). Only the active lease holder polls all `enabled = true` targets in parallel every `interval_seconds`, records every check row (pass, fail, or timeout), updates `settings.last_cycle_at`, and purges rows older than `retention_days` on startup and once every 24 hours; if the active holder crashes or hangs past the TTL, the standby takes over automatically.
 - `dashboard-api` (`api/server.js`): Serves static HTML from `api/web/` plus public status and JWT-protected admin endpoints on port `8080 -> 3000`. It never contacts monitored targets directly.
 - `server1`–`server3`: Dummy `node:20-alpine` `/health` containers for local testing (`restart: "no"`).
 

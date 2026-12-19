@@ -9,6 +9,13 @@ x-dummy-server: &dummy-server
       "require('http').createServer((req,res)=>{if(req.url==='/health'){res.writeHead(200);res.end('ok')}else{res.writeHead(404);res.end('not found')}}).listen(3000)"
     ]
 
+x-poller: &poller
+  build: ./poller
+  restart: always
+  depends_on:
+    db:
+      condition: service_healthy
+
 services:
   db:
     image: postgres:16-alpine
@@ -39,14 +46,20 @@ services:
     container_name: server3
 
   poller:
-    build: ./poller
+    <<: *poller
     container_name: poller
-    restart: always
-    depends_on:
-      db:
-        condition: service_healthy
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-uptime}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@db:5432/${POSTGRES_DB:-uptime}
+      POLLER_ID: poller-1
+      POLLER_LEASE_TTL_SECONDS: ${POLLER_LEASE_TTL_SECONDS:-15}
+
+  poller-standby:
+    <<: *poller
+    container_name: poller-standby
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-uptime}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@db:5432/${POSTGRES_DB:-uptime}
+      POLLER_ID: poller-2
+      POLLER_LEASE_TTL_SECONDS: ${POLLER_LEASE_TTL_SECONDS:-15}
 
   dashboard-api:
     build: ./api
